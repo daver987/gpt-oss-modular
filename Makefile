@@ -37,6 +37,8 @@ MODEL_PATH := $(MODEL_PATH_BASE)/$(REVISION)
 PREP_REVISION := --revision $(REVISION)
 endif
 
+SERVE_MODEL_FLAG := --model-path $(MODEL_PATH)
+
 ifeq ($(strip $(DUMMY)),1)
 PREP_DUMMY := --dummy
 else
@@ -56,11 +58,10 @@ max-serve:
 	# --trust-remote-code is harmless for openai/gpt-oss-* (and often required by HF repos)
 	env $$MXFP4_ENV \
 	max serve \
-	  --model $(MODEL) \
 	  --devices $(DEVICES) \
 	  --custom-architectures gpt_oss_max.architecture \
 	  --trust-remote-code \
-	  --model-path $(MODEL_PATH) \
+	  $(SERVE_MODEL_FLAG) \
 	  --port $(PORT)
 
 responses-shim:
