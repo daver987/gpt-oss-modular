@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict
+from typing import Any, Dict
 
 import numpy as np
 from max.graph.weights import WeightData, Weights
@@ -20,6 +20,16 @@ def _map_weight_name(name: str) -> str:
     elif mapped.endswith("_scales"):
         mapped = f"{mapped[:-len('_scales')]}.weight.scales"
     return mapped
+
+
+def _as_numpy(value: Any) -> np.ndarray:
+    if isinstance(value, np.ndarray):
+        return value
+    if hasattr(value, "to_numpy"):
+        return np.asarray(value.to_numpy())
+    if hasattr(value, "numpy"):
+        return np.asarray(value.numpy())
+    return np.asarray(value)
 
 
 def _convert_blocks_to_qe(
@@ -57,7 +67,7 @@ def convert_safetensor_state_dict(
     for weight_name, accessor in state_dict.items():
         mapped_name = _map_weight_name(weight_name)
         weight_data = accessor.data()
-        value = np.asarray(weight_data.data)
+        value = _as_numpy(weight_data.data)
 
         if mapped_name.endswith(".blocks"):
             base = mapped_name[: -len(".blocks")]
