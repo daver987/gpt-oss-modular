@@ -8,6 +8,11 @@ PORT ?= 8000
 RESPONSES_PORT ?= 9000
 MXFP4_MODE ?= auto
 MODEL_CACHE ?= $(HOME)/.cache/gptoss-mxfp4
+ifeq ($(strip $(MODEL_CACHE)),)
+MODEL_CACHE_FLAG :=
+else
+MODEL_CACHE_FLAG := --model-path $(MODEL_CACHE)/$(MODEL_SLUG)
+endif
 REVISION ?=
 DUMMY ?= 0
 RESPONSES_BACKEND ?= max
@@ -51,7 +56,7 @@ max-serve:
 	  --devices $(DEVICES) \
 	  --custom-architectures gpt_oss_max.architecture \
 	  --trust-remote-code \
-	  --model-path $(MODEL_PATH) \
+	  $(MODEL_CACHE_FLAG) \
 	  --port $(PORT)
 
 responses-shim:
