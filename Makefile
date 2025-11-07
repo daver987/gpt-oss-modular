@@ -1,3 +1,12 @@
+ifneq (,$(wildcard .env))
+include .env
+export
+endif
+
+ifndef MODEL_CACHE
+$(error MODEL_CACHE is not set. Create a .env file (see README) or export MODEL_CACHE before running make.)
+endif
+
 PYTHON := python -u
 
 export PYTHONPATH := $(PWD)/src:$(PYTHONPATH)
@@ -8,11 +17,6 @@ PORT ?= 8000
 RESPONSES_PORT ?= 9000
 MXFP4_MODE ?= auto
 MODEL_CACHE ?= $(HOME)/.cache/gptoss-mxfp4
-ifeq ($(strip $(MODEL_CACHE)),)
-MODEL_CACHE_FLAG :=
-else
-MODEL_CACHE_FLAG := --model-path $(MODEL_CACHE)/$(MODEL_SLUG)
-endif
 REVISION ?=
 DUMMY ?= 0
 RESPONSES_BACKEND ?= max
@@ -56,7 +60,7 @@ max-serve:
 	  --devices $(DEVICES) \
 	  --custom-architectures gpt_oss_max.architecture \
 	  --trust-remote-code \
-	  $(MODEL_CACHE_FLAG) \
+	  --model-path $(MODEL_PATH) \
 	  --port $(PORT)
 
 responses-shim:

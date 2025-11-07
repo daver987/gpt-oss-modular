@@ -24,6 +24,14 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
         pixi install
         pixi run env-check  # optional sanity report
 
+3. Configure Hugging Face auth + model cache (run once per machine).
+
+        cp .env.example .env  # adjust MODEL_CACHE if needed
+        pixi run hf auth login
+
+   The `.env` file is loaded by the Makefile so `MODEL_CACHE` is required. Point it at a fast disk (e.g. `/workspace/model-cache` on RunPod).  
+   `hf auth login` stores your token under `~/.cache/huggingface`, so downloads run full-speed without deprecated CLI flags.
+
 3. Start MAX with the custom architecture. Choose a model that fits your hardware.
 
         pixi run -- make max-serve MODEL=openai/gpt-oss-20b DEVICES=gpu:0
@@ -39,6 +47,10 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 ### Workspace layout
 
 This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) now happens inside `gptoss-120-server/`. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
+
+### Environment variables
+
+The Makefile reads a local `.env` file (see `.env.example`) and requires `MODEL_CACHE` so weights land on a disk with enough space. Optional variables such as `HUGGINGFACE_HUB_TOKEN` can go in the same file if you prefer environment-based auth over `hf auth login`.
 
 ## Test
 
