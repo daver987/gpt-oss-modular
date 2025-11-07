@@ -1,7 +1,7 @@
 from max.graph.weights import WeightsFormat
 from max.interfaces import PipelineTask
 from max.nn.kv_cache import KVCacheStrategy
-from max.pipelines.architectures.llama3 import weight_adapters
+from max.pipelines.architectures.llama3 import weight_adapters as llama3_weight_adapters
 from max.pipelines.lib import (
     RopeType,
     SupportedArchitecture,
@@ -9,6 +9,20 @@ from max.pipelines.lib import (
     TextTokenizer,
 )
 from .model import GptOssModel
+from . import weight_adapters as gpt_oss_weight_adapters
+
+try:
+    MXFP4_ENCODING = SupportedEncoding.mxfp4
+except AttributeError:  # MAX SDK without MXFP4 enum
+    MXFP4_ENCODING = None
+
+_supported_encodings = {
+    SupportedEncoding.bfloat16: [KVCacheStrategy.PAGED],
+    SupportedEncoding.float32: [KVCacheStrategy.PAGED],
+    SupportedEncoding.gptq: [KVCacheStrategy.PAGED],
+}
+if MXFP4_ENCODING is not None:
+    _supported_encodings[MXFP4_ENCODING] = [KVCacheStrategy.PAGED]
 
 gpt_oss_arch = SupportedArchitecture(
     # Name must match the HF config's model class naming convention.
@@ -18,16 +32,12 @@ gpt_oss_arch = SupportedArchitecture(
     example_repo_ids=["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
     default_weights_format=WeightsFormat.safetensors,
     default_encoding=SupportedEncoding.bfloat16,  # non‑MoE kept bf16, MoE weights are U8+E internally
-    supported_encodings={
-        SupportedEncoding.bfloat16: [KVCacheStrategy.PAGED],
-        SupportedEncoding.float32: [KVCacheStrategy.PAGED],
-    },
+    supported_encodings=_supported_encodings,
     pipeline_model=GptOssModel,
     tokenizer=TextTokenizer,
     rope_type=RopeType.normal,
     weight_adapters={
-        # Reuse Llama3 adapters for general tensor plumbing; our MXFP4 module handles MoE internals.
-        WeightsFormat.safetensors: weight_adapters.convert_safetensor_state_dict,
-        WeightsFormat.gguf: weight_adapters.convert_gguf_state_dict,
+        WeightsFormat.safetensors: gpt_oss_weight_adapters.convert_safetensor_state_dict,
+        WeightsFormat.gguf: llama3_weight_adapters.convert_gguf_state_dict,
     },
 )

@@ -5,15 +5,15 @@ description = "GPT-OSS on MAX with custom MXFP4 kernels + Responses API shim"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115",
-  "uvicorn>=0.30",
-  "httpx>=0.27",
-  "pydantic>=2.7",
-  "openai-harmony<=0.0.4",
-  "huggingface_hub>=0.23",
-  "numpy>=1.24",
-  "ruff>=0.14.0",
-  "ty>=0.0.1a22",
+  "fastapi>=0.121.0",
+  "uvicorn>=0.38.0",
+  "httpx>=0.28.1",
+  "pydantic>=2.12.4",
+  "openai-harmony<=0.0.8",
+  "huggingface_hub>=0.36.0",
+  "numpy>=2.3.4",
+  "ruff>=0.14.3",
+  "ty>=0.0.1a25",
 ]
 
 [tool.uv]

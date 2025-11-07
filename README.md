@@ -5,33 +5,40 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 ### Prereqs
 
 - Linux or macOS with a recent NVIDIA/AMD GPU and drivers.
-- Python 3.10+ (recommend `uv` or `pixi`)
-- Modular MAX + Mojo installed (see docs).
-  - `uv pip install modular --extra-index-url https://modular.gateway.scarf.sh/simple/`
-  - Or use conda/pixi as in docs.
-- Hugging Face CLI (`pip install huggingface_hub`) **optional** – the `max` CLI will pull weights too.
+- [Pixi](https://pixi.sh/latest/) (manages the Python toolchain; no separate conda install required).
+- Modular MAX + Mojo installed and on `PATH` (see Modular docs for your platform).
+- Hugging Face CLI (`pip install huggingface_hub`) if you plan to mirror checkpoints locally; MAX can also pull them directly.
 
 > References: MAX OpenAI server and custom architectures/ops.  
 > GPT‑OSS + Harmony format.
 
 ### Quickstart (one terminal runs MAX, one runs the Responses shim)
 
-```bash
-# 0) clone
-git clone https://github.com/you/max-gpt-oss-mxfp4.git
-cd max-gpt-oss-mxfp4
+1. Clone and enter the repository.
 
-# 1) python deps (fastapi shim, harmony helpers)
-uv venv && source .venv/bin/activate
-uv pip install -e .
+        git clone https://github.com/you/max-gpt-oss-mxfp4.git
+        cd max-gpt-oss-mxfp4
 
-# 2) run MAX server with custom architecture (loads Mojo kernels at graph build)
-#    Choose one model: openai/gpt-oss-20b (fits ~16GB) or /120b (fits 80GB class)
-make max-serve MODEL=openai/gpt-oss-20b DEVICES=gpu:0
+2. Install dependencies into the Pixi environment (first time only).
 
-# 3) in a new terminal, run the /v1/responses shim that maps to MAX’s /v1/chat/completions
-make responses-shim
-```
+        pixi install
+        pixi run env-check  # optional sanity report
+
+3. Start MAX with the custom architecture. Choose a model that fits your hardware.
+
+        pixi run -- make max-serve MODEL=openai/gpt-oss-20b DEVICES=gpu:0
+        pixi run -- make max-serve MODEL=openai/gpt-oss-20b MXFP4_MODE=disable  # force BF16 weights
+        pixi run -- make max-serve MODEL=openai/gpt-oss-20b MXFP4_MODE=force    # require MXFP4 weights
+
+4. In a second terminal, launch the `/v1/responses` adapter.
+
+        pixi run responses-shim
+        # or run in stub mode without MAX:
+        make responses-shim RESPONSES_BACKEND=stub RESPONSES_STUB_TEXT="MXFP4 stub response"
+
+### Workspace layout
+
+This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) now happens inside `gptoss-120-server/`. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
 
 ## Test
 
@@ -60,8 +67,38 @@ Performance: MoE FFN linears use the fused MXFP4 dequantized matvec/matmul in Mo
 
 CPU: The kernels have CPU fallbacks but this repo targets GPU.
 
+MXFP4 toggles: the loader enables MXFP4 automatically when `.weight.q/.weight.e` tensors are present, but you can override behaviour with Make variables or environment variables before starting MAX:
+
+- `MXFP4_MODE=disable` — use BF16 weights (Makefile helper; sets the env var above).
+- `MXFP4_MODE=force` — require MXFP4 shards.
+- `GPTOSS_MAX_DISABLE_MXFP4=1` / `GPTOSS_MAX_FORCE_MXFP4=1` — direct env toggles if you are invoking MAX without the Makefile.
+- `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `kernels/` folder if you run outside the repo tree.
+- If your MAX SDK exposes `--encoding mxfp4`, pass it to `max serve` to request the quantized graph explicitly; otherwise rely on the env toggles above.
+
+Responses server knobs:
+
+- `RESPONSES_BACKEND` (`max` or `stub`) controls whether requests are proxied to MAX or handled locally. The CLI flag `--backend` on `server/responses_app.py` mirrors this.
+- `RESPONSES_STUB_TEXT` provides deterministic text for stub mode.
+- `ENABLE_BROWSER_TOOL` / `ENABLE_CODE_INTERPRETER` (or the CLI flags `--browser-tool {on,off}` and `--code-interpreter {on,off}`) toggle tool availability in Harmony messages.
+- `REQUEST_TIMEOUT` and `STREAM_CHUNK_SIZE` map to `--request-timeout` / `--stream-chunk-size` for long-running or high-frequency streams.
+
+Examples:
+
+```bash
+# Run the HTTP server in stub mode (no MAX process required)
+make responses-shim RESPONSES_BACKEND=stub RESPONSES_STUB_TEXT="MXFP4 stub"
+
+# Run directly with custom knobs
+python server/responses_app.py \
+  --backend max \
+  --upstream http://127.0.0.1:8000 \
+  --browser-tool on \
+  --code-interpreter off
+```
+
 ### Make targets
 
 make max-serve MODEL=openai/gpt-oss-20b DEVICES=gpu:0 # start MAX OpenAI server with custom arch
 make responses-shim # start /v1/responses adapter on :9000
 make clean # remove py cache
+make workspace-clean # delete ../src, ../.pytest_cache, ../.ruff_cache if they appear
