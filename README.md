@@ -5,7 +5,7 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 ### Prereqs
 
 - Linux or macOS with a recent NVIDIA/AMD GPU and drivers.
-- [Pixi](https://pixi.sh/latest/) (manages the Python toolchain; no separate conda install required).
+- [Pixi](https://pixi.sh/latest/) (manages the Python toolchain; no separate conda install required — it will install Python 3.13 so MAX wheels work on both macOS and Linux).
 - Modular MAX + Mojo installed and on `PATH` (see Modular docs for your platform).
 - Hugging Face CLI (`pip install huggingface_hub`) if you plan to mirror checkpoints locally; MAX can also pull them directly.
 
