@@ -15,6 +15,10 @@ def _map_weight_name(name: str) -> str:
     mapped = name
     for before, after in GPT_OSS_SAFETENSOR_MAP.items():
         mapped = mapped.replace(before, after)
+    if mapped.endswith("_blocks"):
+        mapped = f"{mapped[:-len('_blocks')]}.weight.blocks"
+    elif mapped.endswith("_scales"):
+        mapped = f"{mapped[:-len('_scales')]}.weight.scales"
     return mapped
 
 
