@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+if shutil.which("mojo") is None:  # pragma: no cover - optional dependency
+    pytest.skip("Mojo compiler not available.", allow_module_level=True)
+try:
+    import max.tensor  # noqa: F401
+except ImportError:
+    pytest.skip("MAX Mojo modules not available.", allow_module_level=True)
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 SRC_DIR = ROOT_DIR / "src"

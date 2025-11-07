@@ -6,23 +6,29 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-try:
-    from max.driver import CPU, Tensor
-    from max.dtype import DType
-    from max.engine import InferenceSession
-    from max.graph import DeviceRef, Graph, TensorType, ops
-except ImportError as exc:  # pragma: no cover - optional dependency
+try:  # pragma: no cover - optional dependency
+    from max.driver import CPU, Tensor  # noqa: E402
+    from max.dtype import DType  # noqa: E402
+    from max.engine import InferenceSession  # noqa: E402
+    from max.graph import DeviceRef, Graph, TensorType, ops  # noqa: E402
+except ImportError:
     pytest.skip(
-        f"MAX SDK is required for MXFP4 kernel tests: {exc}",
+        "MAX SDK is required for MXFP4 kernel tests.",
         allow_module_level=True,
     )
 
-from gpt_oss_max.architecture.moe import GptOssMoE
-from gpt_oss_max.testing.mxfp4 import (
-    MXFP4Reference,
-    QK_MXFP4,
-    run_grouped_matmul,
-)
+try:
+    from gpt_oss_max.architecture.moe import GptOssMoE  # noqa: E402
+    from gpt_oss_max.testing.mxfp4 import (  # noqa: E402
+        MXFP4Reference,
+        QK_MXFP4,
+        run_grouped_matmul,
+    )
+except ImportError as exc:  # pragma: no cover - optional dependency
+    pytest.skip(
+        f"gpt_oss_max MXFP4 modules require MAX SDK: {exc}",
+        allow_module_level=True,
+    )
 
 KERNELS_DIR = Path(__file__).resolve().parents[1] / "kernels"
 

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import pytest
 
-try:
-    from max.pipelines.lib import SupportedEncoding
-except ImportError as exc:  # pragma: no cover - optional dependency
+try:  # pragma: no cover - optional dependency
+    from max.graph.weights import Weight  # noqa: F401
+except ImportError:
     pytest.skip(
-        f"MAX SDK is required for architecture metadata tests: {exc}",
+        "MAX SDK is required for architecture metadata tests.",
         allow_module_level=True,
     )
+
+from max.pipelines.lib import SupportedEncoding  # noqa: E402
 
 from gpt_oss_max.architecture.arch import gpt_oss_arch
 

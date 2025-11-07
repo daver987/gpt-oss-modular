@@ -1,9 +1,23 @@
 from __future__ import annotations
 
 import numpy as np
-from max.graph.weights import WeightData
+import pytest
 
-from gpt_oss_max.architecture import weight_adapters
+try:  # pragma: no cover - optional dependency
+    from max.graph.weights import WeightData
+except ImportError:
+    pytest.skip(
+        "MAX SDK is required for weight adapter tests.",
+        allow_module_level=True,
+    )
+
+try:
+    from gpt_oss_max.architecture import weight_adapters
+except ImportError as exc:  # pragma: no cover - optional dependency
+    pytest.skip(
+        f"gpt_oss_max architecture modules require MAX SDK: {exc}",
+        allow_module_level=True,
+    )
 
 
 class _DummyWeight:
