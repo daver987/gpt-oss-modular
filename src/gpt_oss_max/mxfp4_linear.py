@@ -3,8 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from max.graph import TensorType, TensorValue, ops
-from max.graph.weights import Weight
+from max.graph import TensorType, TensorValue, Weight, ops
 
 
 TensorOrWeight = TensorValue | Weight

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 try:  # pragma: no cover - optional dependency
-    from max.graph.weights import Weight  # noqa: F401
+    from max.graph import Weight  # noqa: F401
 except ImportError:
     pytest.skip(
         "MAX SDK is required for architecture metadata tests.",
