@@ -4,6 +4,7 @@ from collections import defaultdict
 from typing import Any, Dict
 
 import numpy as np
+from max.dtype import DType as MaxDType
 from max.graph.weights import WeightData, Weights
 
 from max.pipelines.architectures.gpt_oss.weight_adapters import (
@@ -26,7 +27,15 @@ def _as_numpy(value: Any) -> np.ndarray:
     if isinstance(value, np.ndarray):
         return value
     if hasattr(value, "to_numpy"):
-        return np.asarray(value.to_numpy())
+        tensor = value
+        try:
+            return np.asarray(tensor.to_numpy())
+        except RuntimeError:
+            cast = tensor.astype(MaxDType.int32)
+            arr = np.asarray(cast.to_numpy())
+            if getattr(tensor, "dtype", None) == MaxDType.uint8:
+                return arr.astype(np.uint8)
+            return arr
     if hasattr(value, "numpy"):
         return np.asarray(value.numpy())
     return np.asarray(value)
