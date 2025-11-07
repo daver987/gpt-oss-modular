@@ -4,6 +4,7 @@ from collections import defaultdict
 from typing import Any, Dict
 
 import numpy as np
+from max.driver import CPU as MaxCPU
 from max.dtype import DType as MaxDType
 from max.graph.weights import WeightData, Weights
 
@@ -28,12 +29,13 @@ def _as_numpy(value: Any) -> np.ndarray:
         return value
     if hasattr(value, "to_numpy"):
         tensor = value
+        orig_dtype = getattr(tensor, "dtype", None)
         try:
             return np.asarray(tensor.to_numpy())
         except RuntimeError:
-            cast = tensor.astype(MaxDType.int32)
+            cast = tensor.to(dtype=MaxDType.int32, device=MaxCPU())
             arr = np.asarray(cast.to_numpy())
-            if getattr(tensor, "dtype", None) == MaxDType.uint8:
+            if orig_dtype == MaxDType.uint8:
                 return arr.astype(np.uint8)
             return arr
     if hasattr(value, "numpy"):
