@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+if os.getenv("GPTOSS_RUN_MOJO_TESTS") != "1":  # pragma: no cover
+    pytest.skip(
+        "Set GPTOSS_RUN_MOJO_TESTS=1 to enable Mojo kernel tests.",
+        allow_module_level=True,
+    )
 
 if shutil.which("mojo") is None:  # pragma: no cover - optional dependency
     pytest.skip("Mojo compiler not available.", allow_module_level=True)

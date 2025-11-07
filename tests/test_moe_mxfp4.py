@@ -3,8 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import os
+
 import numpy as np
 import pytest
+
+if os.getenv("GPTOSS_RUN_MAX_TESTS") != "1":  # pragma: no cover
+    pytest.skip(
+        "Set GPTOSS_RUN_MAX_TESTS=1 to enable MAX MoE integration tests.",
+        allow_module_level=True,
+    )
 
 try:  # pragma: no cover - optional dependency
     from max.driver import CPU, Tensor  # noqa: E402

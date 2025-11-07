@@ -11,6 +11,10 @@ from max.nn import Signals
 
 from gpt_oss_max.architecture.moe import GptOssMoE
 
+
+def _supports_mxfp4(layer: object) -> bool:
+    return hasattr(layer, "enable_mxfp4") and hasattr(layer, "disable_mxfp4")
+
 if TYPE_CHECKING:  # pragma: no cover - assist static analyzers only
     from max.pipelines.architectures.gpt_oss.gpt_oss import GptOss as _GptOss
     from max.pipelines.architectures.gpt_oss.model import (
@@ -145,11 +149,11 @@ class GptOssModel(_GptOssModel):
 
         for block in nn_model.language_model.layers:  # type: ignore[attr-defined]
             moe_layer = getattr(block, "mlp", None)
-            if isinstance(moe_layer, GptOssMoE):
+            if _supports_mxfp4(moe_layer):
                 if has_mxfp4_weights:
-                    moe_layer.enable_mxfp4()
+                    moe_layer.enable_mxfp4()  # type: ignore[attr-defined]
                 else:
-                    moe_layer.disable_mxfp4()
+                    moe_layer.disable_mxfp4()  # type: ignore[attr-defined]
 
         nn_model.load_state_dict(
             state_dict,
