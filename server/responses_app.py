@@ -14,8 +14,8 @@ SRC_DIR = ROOT_DIR / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from gpt_oss_max.responses import create_app
-from gpt_oss_max.responses.config import _env_flag
+from gpt_oss_max.responses import create_app  # noqa: E402
+from gpt_oss_max.responses.config import _env_flag  # noqa: E402
 
 
 def _default_bool_env(var: str, *, default: bool) -> str:

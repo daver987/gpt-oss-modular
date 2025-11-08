@@ -5,15 +5,16 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import shutil
+
 from max.dtype import DType
 from max.graph import DeviceRef, Graph, TensorType
 from max.nn import Signals
 
-from gpt_oss_max.architecture.moe import GptOssMoE
-
 
 def _supports_mxfp4(layer: object) -> bool:
     return hasattr(layer, "enable_mxfp4") and hasattr(layer, "disable_mxfp4")
+
 
 if TYPE_CHECKING:  # pragma: no cover - assist static analyzers only
     from max.pipelines.architectures.gpt_oss.gpt_oss import GptOss as _GptOss
@@ -60,6 +61,7 @@ GptOssConfig = cast(
 MXFP4_DISABLE_ENV = "GPTOSS_MAX_DISABLE_MXFP4"
 MXFP4_FORCE_ENV = "GPTOSS_MAX_FORCE_MXFP4"
 MXFP4_KERNELS_ENV = "GPTOSS_MXFP4_KERNELS"
+MOJO_LIB_ENV = "MOJO_PACKAGE_LIBRARY_PATH"
 
 
 def _resolve_kernels_dir() -> Path | None:
@@ -69,6 +71,21 @@ def _resolve_kernels_dir() -> Path | None:
     else:
         candidate = Path(__file__).resolve().parents[3] / "kernels"
     return candidate if candidate.exists() else None
+
+
+def _ensure_mojo_package_path() -> None:
+    """Ensure the Mojo standard library path is discoverable when compiling kernels."""
+
+    if os.environ.get(MOJO_LIB_ENV):
+        return
+
+    mojo_exe = shutil.which("mojo")
+    if not mojo_exe:
+        return
+
+    candidate = Path(mojo_exe).resolve().parents[1] / "lib" / "mojo"
+    if candidate.exists():
+        os.environ[MOJO_LIB_ENV] = str(candidate)
 
 
 def should_enable_mxfp4(state_dict: dict[str, object]) -> bool:
@@ -149,11 +166,16 @@ class GptOssModel(_GptOssModel):
 
         for block in nn_model.language_model.layers:  # type: ignore[attr-defined]
             moe_layer = getattr(block, "mlp", None)
-            if _supports_mxfp4(moe_layer):
-                if has_mxfp4_weights:
-                    moe_layer.enable_mxfp4()  # type: ignore[attr-defined]
-                else:
-                    moe_layer.disable_mxfp4()  # type: ignore[attr-defined]
+            if not _supports_mxfp4(moe_layer):
+                continue
+            if has_mxfp4_weights:
+                moe_layer.enable_mxfp4()
+            else:
+                moe_layer.disable_mxfp4()
+            if hasattr(block, "mlp_shards"):
+                devices = getattr(block, "devices", getattr(nn_model, "devices", None))
+                if devices:
+                    block.mlp_shards = moe_layer.shard(devices)  # type: ignore[attr-defined]
 
         nn_model.load_state_dict(
             state_dict,
@@ -172,6 +194,7 @@ class GptOssModel(_GptOssModel):
         kernels_dir = _resolve_kernels_dir()
         graph_kwargs = {}
         if kernels_dir is not None:
+            _ensure_mojo_package_path()
             graph_kwargs["custom_extensions"] = [kernels_dir]
 
         with Graph(

@@ -71,6 +71,66 @@ curl -s http://localhost:9000/v1/responses \
       }' | jq
 ```
 
+### Structured output smoke test (llguidance)
+
+```bash
+RESPONSES_BACKEND=stub \
+RESPONSES_STUB_TEXT='{"answer":"MXFP4","citations":[]}' \
+pixi run responses-shim
+```
+
+Then request a JSON schema and confirm the stub output stays within the required shape:
+
+```bash
+curl -s http://localhost:9000/v1/responses \
+  -H 'content-type: application/json' \
+  -d '{
+        "model": "openai/gpt-oss-20b",
+        "input": [{"role":"user","content":"Return JSON only"}],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "mx_response",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {"type": "string"},
+                "citations": {"type": "array","items":{"type":"string"}}
+              },
+              "required": ["answer"]
+            }
+          }
+        }
+      }' | jq
+```
+
+### Streaming tool calls with Exa disabled
+
+Launch the shim with browser search off while MAX is running:
+
+```bash
+ENABLE_BROWSER_TOOL=0 \
+RESPONSES_BACKEND=max \
+MAX_UPSTREAM=http://127.0.0.1:8000 \
+pixi run responses-shim
+```
+
+Now stream a request that forces a python/code-interpreter tool call:
+
+```bash
+curl -N http://localhost:9000/v1/responses \
+  -H 'content-type: application/json' \
+  -d '{
+        "model": "openai/gpt-oss-20b",
+        "input": [{"role":"user","content":"Use python to add 2+2 and explain the result."}],
+        "tools": [{"type":"code_interpreter"}],
+        "tool_choice": "auto",
+        "stream": true
+      }'
+```
+
+Watch for `response.output_item.added` and `response.code_interpreter_call.*` events before the final `response.completed`, proving that tool streaming works even when the Exa/browser tool is disabled.
+
 ### Notes
 
 Harmony: gpt-oss expects Harmony formatting; MAX will apply the model’s HF chat_template.jinja automatically, and the shim keeps Responses semantics while forwarding messages intact.
@@ -106,6 +166,18 @@ python server/responses_app.py \
   --upstream http://127.0.0.1:8000 \
   --browser-tool on \
   --code-interpreter off
+```
+
+## Observability
+
+- `GET /health` returns `{"ok": true}` once the FastAPI shim has finished initializing.
+- `GET /metrics` exposes Prometheus counters and histograms (patterned after Modular MAX server examples) such as `gptoss_responses_requests_total`, `gptoss_responses_latency_seconds`, and `gptoss_responses_backend_errors_total`. Point Prometheus or `curl` at this endpoint while MAX is running to watch request rates and latency buckets.
+- Structured logging is emitted via the `gpt_oss_max.responses` logger. Uvicorn/Modular MAX picks this up automatically, but you can set `PYTHONLOGLEVEL=DEBUG` (or configure logging however you like) to see per-request `responses_start`, `responses_completed`, and error events inline with the MAX traces.
+
+Example scrape:
+
+```bash
+curl -s http://localhost:9000/metrics | grep gptoss_responses
 ```
 
 ### Make targets

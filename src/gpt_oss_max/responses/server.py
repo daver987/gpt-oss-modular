@@ -6,10 +6,12 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence
+import logging
+from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence, Tuple
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from prometheus_client import CONTENT_TYPE_LATEST
 
 from .backend import Backend, MaxBackend, StubBackend
 from .config import ResponsesConfig
@@ -27,6 +29,12 @@ from .events import (
 )
 from .tools.browser import SimpleBrowser
 from .tools.python import PythonResult, PythonTool
+from .metrics import (
+    UsageInfo,
+    latest_metrics,
+    record_backend_error,
+    record_request_completion,
+)
 from .types import (
     DEFAULT_TEMPERATURE,
     FunctionCallItem,
@@ -54,6 +62,9 @@ class StreamingOutcome:
     finish_reason: Optional[str]
 
 
+logger = logging.getLogger("gpt_oss_max.responses")
+
+
 class ResponseOrchestrator:
     def __init__(
         self,
@@ -62,11 +73,13 @@ class ResponseOrchestrator:
         browser_tool: Optional[SimpleBrowser],
         *,
         chunk_size: int,
+        backend_label: str,
     ) -> None:
         self.backend = backend
         self.python_tool = python_tool
         self.browser_tool = browser_tool
         self.chunk_size = chunk_size
+        self.backend_label = backend_label
         self.sequence = 0
 
     def _next_sequence(self) -> int:
@@ -79,6 +92,15 @@ class ResponseOrchestrator:
         emit: Callable[[ResponseEvent], None],
     ) -> ResponseObject:
         response_id = f"resp_{uuid.uuid4().hex}"
+        logger.info(
+            "responses request started",
+            extra={
+                "event": "responses_start",
+                "response_id": response_id,
+                "model": request.model,
+                "backend": self.backend_label,
+            },
+        )
         output_items: List[Any] = []
         allow_browser = self.browser_tool is not None
         allow_code = self.python_tool is not None
@@ -109,6 +131,8 @@ class ResponseOrchestrator:
             )
         )
 
+        started_at = time.perf_counter()
+
         while True:
             payload: Dict[str, Any] = {
                 "model": request.model,
@@ -127,7 +151,21 @@ class ResponseOrchestrator:
             should_stream = request.stream and not tool_defs
 
             if should_stream:
-                outcome = await self._stream_completion(payload, output_items, emit)
+                try:
+                    outcome = await self._stream_completion(
+                        payload, output_items, emit
+                    )
+                except Exception:
+                    record_backend_error(self.backend_label, "stream")
+                    logger.exception(
+                        "responses streaming failed",
+                        extra={
+                            "event": "responses_stream_error",
+                            "response_id": response_id,
+                            "backend": self.backend_label,
+                        },
+                    )
+                    raise
                 usage = outcome.usage or usage
                 if outcome.tool_calls:
                     messages.append(
@@ -147,6 +185,27 @@ class ResponseOrchestrator:
                     usage=usage,
                     status="completed",
                 )
+                record_request_completion(
+                    self.backend_label,
+                    status=final_response.status,
+                    started_at=started_at,
+                    usage=self._usage_info(usage),
+                )
+                logger.info(
+                    "responses request completed",
+                    extra={
+                        "event": "responses_completed",
+                        "response_id": response_id,
+                        "backend": self.backend_label,
+                        "status": final_response.status,
+                        "prompt_tokens": getattr(
+                            final_response.usage, "input_tokens", 0
+                        ),
+                        "completion_tokens": getattr(
+                            final_response.usage, "output_tokens", 0
+                        ),
+                    },
+                )
                 emit(
                     ResponseCompletedEvent(
                         response=final_response,
@@ -155,7 +214,19 @@ class ResponseOrchestrator:
                 )
                 return final_response
 
-            completion = await self.backend.complete(payload)
+            try:
+                completion = await self.backend.complete(payload)
+            except Exception:
+                record_backend_error(self.backend_label, "complete")
+                logger.exception(
+                    "responses completion failed",
+                    extra={
+                        "event": "responses_complete_error",
+                        "response_id": response_id,
+                        "backend": self.backend_label,
+                    },
+                )
+                raise
             usage = self._extract_usage(completion) or usage
 
             choice = completion["choices"][0]
@@ -179,6 +250,25 @@ class ResponseOrchestrator:
                 usage=usage,
                 status="completed",
             )
+            record_request_completion(
+                self.backend_label,
+                status=final_response.status,
+                started_at=started_at,
+                usage=self._usage_info(usage),
+            )
+            logger.info(
+                "responses request completed",
+                extra={
+                    "event": "responses_completed",
+                    "response_id": response_id,
+                    "backend": self.backend_label,
+                    "status": final_response.status,
+                    "prompt_tokens": getattr(final_response.usage, "input_tokens", 0),
+                    "completion_tokens": getattr(
+                        final_response.usage, "output_tokens", 0
+                    ),
+                },
+            )
             emit(
                 ResponseCompletedEvent(
                     response=final_response,
@@ -195,6 +285,14 @@ class ResponseOrchestrator:
             input_tokens=usage_data.get("prompt_tokens", 0),
             output_tokens=usage_data.get("completion_tokens", 0),
             total_tokens=usage_data.get("total_tokens", 0),
+        )
+
+    def _usage_info(self, usage: Optional[Usage]) -> Optional[UsageInfo]:
+        if usage is None:
+            return None
+        return UsageInfo(
+            prompt_tokens=getattr(usage, "input_tokens", None),
+            completion_tokens=getattr(usage, "output_tokens", None),
         )
 
     def _message_to_text(self, content: Any) -> str:
@@ -422,6 +520,7 @@ class ResponseOrchestrator:
             arguments = function.get("arguments", "{}")
 
             fc_item = FunctionCallItem(
+                type="function_call",
                 id=f"fc_{uuid.uuid4().hex}",
                 call_id=call_id,
                 name=name,
@@ -517,11 +616,17 @@ class ResponseOrchestrator:
         return self.python_tool.run(code)
 
 
-def build_backend(config: ResponsesConfig) -> Backend:
+def build_backend(config: ResponsesConfig) -> Tuple[Backend, str]:
     backend = config.backend.lower()
     if backend == "stub":
-        return StubBackend(config.stub_text, chunk_size=config.stream_chunk_size)
-    return MaxBackend(config.max_upstream, config.request_timeout)
+        return (
+            StubBackend(config.stub_text, chunk_size=config.stream_chunk_size),
+            "stub",
+        )
+    return (
+        MaxBackend(config.max_upstream, config.request_timeout),
+        backend or "max",
+    )
 
 
 def build_python_tool(config: ResponsesConfig) -> Optional[PythonTool]:
@@ -540,11 +645,16 @@ def create_app(
     config: ResponsesConfig | None = None,
     *,
     backend: Backend | None = None,
+    backend_label: str | None = None,
     python_tool: Optional[PythonTool] = None,
     browser_tool: Optional[SimpleBrowser] = None,
 ) -> FastAPI:
     cfg = config or ResponsesConfig.from_env()
-    backend_instance = backend or build_backend(cfg)
+    if backend is None:
+        backend_instance, backend_name = build_backend(cfg)
+    else:
+        backend_instance = backend
+        backend_name = backend_label or cfg.backend
     python_instance = python_tool if python_tool is not None else build_python_tool(cfg)
     browser_instance = (
         browser_tool if browser_tool is not None else build_browser_tool(cfg)
@@ -555,6 +665,7 @@ def create_app(
         python_instance,
         browser_instance,
         chunk_size=cfg.stream_chunk_size,
+        backend_label=backend_name,
     )
 
     @asynccontextmanager
@@ -610,5 +721,9 @@ def create_app(
     @app.get("/health")
     async def health() -> Dict[str, Any]:
         return {"ok": True}
+
+    @app.get("/metrics")
+    async def metrics() -> Response:
+        return Response(latest_metrics(), media_type=CONTENT_TYPE_LATEST)
 
     return app

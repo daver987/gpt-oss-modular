@@ -32,6 +32,7 @@ class PythonTool:
         self, call_id: str, result: PythonResult
     ) -> CodeInterpreterCallItem:
         return CodeInterpreterCallItem(
+            type="code_interpreter_call",
             id=call_id,
             status="completed",
             code=result.code,

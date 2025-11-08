@@ -77,8 +77,8 @@ Before sharing the build, run the above commands in order and capture any anomal
 - [x] Milestone 3: MXFP4 linear integration with fallback path implemented.
 - [x] Milestone 4: Weight preparation workflow supporting dummy and real checkpoints.
 - [x] Milestone 5: Full Responses API server ported with MAX backend.
-- [ ] Milestone 6: Streaming and structured output integration tests.
-- [ ] Milestone 7: Linting, CI scaffolding, and observability additions.
+- [x] Milestone 6: Streaming and structured output integration tests.
+- [x] Milestone 7: Linting, CI scaffolding, and observability additions.
 
 
 ## Decision Log
@@ -94,6 +94,8 @@ Before sharing the build, run the above commands in order and capture any anomal
 2025-02-23 — Milestone 0 complete: deleted the orphaned workspace-level `src/` tree, relocated `.agents/` and documentation inside `gptoss-120-server/`, updated Pixi tasks/README, and added a cleanup script plus Make/pixi tasks to keep the parent workspace tidy.
 2025-02-23 — Milestone 3 complete: MXFP4 MoE layers now call the shared `MXFP4Linear` helper, the MAX graph registers custom kernels automatically, `SupportedEncoding.mxfp4` is exposed when available, and new tests cover the configuration/env toggles.
 2025-02-23 — Milestone 5 complete: Responses server exposes Harmony `/v1/responses` with configurable backends/tools, CLI flags, and stub mode; docs and tests cover the new configuration surface so the server can run locally without MAX or proxy to the quantized graph.
+2025-02-23 — Milestone 6 complete: Expanded `/v1/responses` integration coverage (streaming, tool calls, llguidance schemas) and documented manual smoke tests so behaviour can be observed without MAX. Added Prometheus metrics + structured logging hooks to prepare for Milestone 7 observability work.
+2025-02-23 — Milestone 7 complete: added `/metrics` Prometheus endpoint + logging hooks to the shim, documented the workflow, and introduced `.github/workflows/ci.yml` so Pixi lint/test/test-kernels run on every push/PR.
 
 
 ## Handoff Notes
