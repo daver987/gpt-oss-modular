@@ -4,7 +4,7 @@
 from math import floor, log2, ldexp
 import compiler
 from layout.layout_tensor import LayoutTensor
-from max.tensor import InputTensor, OutputTensor
+from tensor import InputTensor, OutputTensor
 from runtime.asyncrt import DeviceContext, DeviceContextPtr
 from gpu import block_idx, thread_idx, block_dim
 
@@ -386,14 +386,32 @@ fn _mxfp4_grouped_matmul_cpu(
     E: LayoutTensor,
     assignments: LayoutTensor,
     mut Y: LayoutTensor,
-):
+) raises:
     alias tokens = hidden.shape[0]()
     alias out_features = Y.shape[1]()
     alias packed_width = Q.shape[2]()
+    var hidden_width = hidden.shape[1]()
+    if hidden_width != packed_width * 2:
+        raise Error(
+            "mxfp4_grouped_matmul: hidden width ",
+            hidden_width,
+            " does not match packed weights (",
+            packed_width * 2,
+            ")",
+        )
     alias entries_per_block = QK_MXFP4 // 2
     var num_blocks = packed_width // entries_per_block
     for t in range(tokens):
-        var expert_idx = Int(assignments[t].cast[DType.int32]()[0])
+        var expert_idx_raw = assignments[t].cast[DType.int32]()[0]
+        if expert_idx_raw < 0 or expert_idx_raw >= Int(Q.shape[0]()):
+            raise Error(
+                "mxfp4_grouped_matmul: assignment index ",
+                expert_idx_raw,
+                " is outside valid expert range [0, ",
+                Q.shape[0]() - 1,
+                "]",
+            )
+        var expert_idx = Int(expert_idx_raw)
         for m in range(out_features):
             var acc: Float32 = 0.0
             for block in range(num_blocks):
@@ -426,14 +444,32 @@ fn _mxfp4_grouped_matmul_kernel[
     Q: LayoutTensor[q_dtype],
     E: LayoutTensor[e_dtype],
     assignments: LayoutTensor,
-    Y: LayoutTensor[out_dtype],
-):
+    mut Y: LayoutTensor[out_dtype],
+) raises:
     var token_idx = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     var out_idx = Int(block_idx.y) * Int(block_dim.y) + Int(thread_idx.y)
     if token_idx >= hidden.shape[0]() or out_idx >= Y.shape[1]():
         return
-    var expert_idx = Int(assignments[token_idx].cast[DType.int32]()[0])
+    var expert_idx_raw = assignments[token_idx].cast[DType.int32]()[0]
+    if expert_idx_raw < 0 or expert_idx_raw >= Int(Q.shape[0]()):
+        raise Error(
+            "mxfp4_grouped_matmul: assignment index ",
+            expert_idx_raw,
+            " is outside valid expert range [0, ",
+            Q.shape[0]() - 1,
+            "]",
+        )
+    var expert_idx = Int(expert_idx_raw)
     var packed_width = Q.shape[2]()
+    var hidden_width = hidden.shape[1]()
+    if hidden_width != packed_width * 2:
+        raise Error(
+            "mxfp4_grouped_matmul: hidden width ",
+            hidden_width,
+            " does not match packed weights (",
+            packed_width * 2,
+            ")",
+        )
     alias entries_per_block = QK_MXFP4 // 2
     var num_blocks = packed_width // entries_per_block
     var acc: Float32 = 0.0
@@ -463,7 +499,7 @@ fn _mxfp4_grouped_matmul_gpu(
     Q: LayoutTensor,
     E: LayoutTensor,
     assignments: LayoutTensor,
-    Y: LayoutTensor,
+    mut Y: LayoutTensor,
 ) raises:
     var block_x = 32
     var block_y = 4
