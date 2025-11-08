@@ -1,8 +1,0 @@
-{
-  "_name_or_path": "dummy/mxfp4",
-  "architectures": ["GptOssForCausalLM"],
-  "hidden_size": 32,
-  "num_attention_heads": 2,
-  "num_hidden_layers": 1,
-  "intermediate_size": 32
-}
