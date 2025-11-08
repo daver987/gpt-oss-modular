@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import numpy as np
 
+import argparse
+import os
 from pathlib import Path
 
-from max.driver import Accelerator, Tensor
+from max.driver import Accelerator, CPU, Tensor
 from max.dtype import DType
 from max.engine import InferenceSession
 from max.graph import DeviceRef, Graph, TensorType, ops
@@ -13,6 +15,14 @@ from gpt_oss_max.architecture.moe import GptOssMoE, QK_MXFP4
 from gpt_oss_max.testing.mxfp4 import MXFP4Reference
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="MXFP4 grouped matmul repro")
+    parser.add_argument("--force-cpu", action="store_true", help="Run with GPTOSS_MXFP4_FORCE_CPU=1")
+    parser.add_argument("--dump", type=Path, help="Path to save the resulting tensor (numpy .npy)")
+    args = parser.parse_args()
+
+    if args.force_cpu:
+        os.environ["GPTOSS_MXFP4_FORCE_CPU"] = "1"
+
     hidden_dim = 32
     moe_dim = 32
     num_experts = 2
@@ -82,6 +92,12 @@ def main() -> None:
     print("execute")
     (result_tensor,) = model.execute(Tensor.from_numpy(hidden).to(Accelerator(0)))
     print("result", result_tensor.shape)
+    if args.dump:
+        dump_path = args.dump
+        dump_path.parent.mkdir(parents=True, exist_ok=True)
+        cpu_tensor = result_tensor.to(CPU())
+        np.save(dump_path, cpu_tensor.to_numpy())
+        print(f"Saved tensor to {dump_path}")
 
 if __name__ == "__main__":
     main()

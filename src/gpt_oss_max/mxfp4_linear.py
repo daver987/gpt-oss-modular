@@ -25,6 +25,10 @@ class MXFP4Linear:
     def _force_cpu() -> bool:
         return os.getenv("GPTOSS_MXFP4_FORCE_CPU") == "1"
 
+    @staticmethod
+    def _compare_cpu() -> bool:
+        return os.getenv("GPTOSS_MXFP4_COMPARE_CPU") == "1"
+
     def _cpu_weights(self) -> tuple[TensorValue, TensorValue]:
         if self._cpu_q_weight is None or self._cpu_e_weight is None:
             self._cpu_q_weight = TensorValue(self.q_weight).to(DeviceRef.CPU())
@@ -69,6 +73,7 @@ class MXFP4Linear:
     ) -> TensorValue:
         """Apply the MXFP4 linear to router-grouped tokens."""
         force_cpu = self._force_cpu()
+        compare_cpu = self._compare_cpu() and not force_cpu
         orig_device = hidden_states.device
         target_device = DeviceRef.CPU() if force_cpu else orig_device
         out_type = TensorType(
@@ -96,4 +101,26 @@ class MXFP4Linear:
         )[0].tensor
         if force_cpu:
             result = result.to(orig_device)
+
+        if compare_cpu:
+            cpu_hidden = hidden_states.to(DeviceRef.CPU())
+            cpu_assignments = expert_assignments.to(DeviceRef.CPU())
+            cpu_q, cpu_e = self._cpu_weights()
+            cpu_out_type = TensorType(
+                dtype=hidden_states.dtype,
+                shape=[hidden_states.shape[0], self.out_features],
+                device=DeviceRef.CPU(),
+            )
+            cpu_result = ops.custom(
+                name="modular_ops::mxfp4_grouped_matmul_f32_exq",
+                device=DeviceRef.CPU(),
+                values=[cpu_hidden, cpu_q, cpu_e, cpu_assignments],
+                out_types=[cpu_out_type],
+            )[0].tensor.to(orig_device)
+            diff = ops.abs(result - cpu_result)
+            max_diff = ops.max(diff)
+            sum_diff = ops.sum(diff)
+            ops.print("GPTOSS_MXFP4_COMPARE max diff:", max_diff)
+            ops.print("GPTOSS_MXFP4_COMPARE sum diff:", sum_diff)
+
         return result
