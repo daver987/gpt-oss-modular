@@ -1,0 +1,3 @@
+BUILD_EMBED_LABEL 
+BUILD_HOST mbp-3.local
+BUILD_USER m1mbp
