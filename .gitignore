@@ -53,3 +53,7 @@ htmlcov/
 *.tmp
 
 .ruff_cache/
+
+# Bazel
+bazel-*
+MODULE.bazel.lock

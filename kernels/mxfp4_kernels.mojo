@@ -3,16 +3,50 @@
 # -----------------------------------------------
 from math import floor, log2, ldexp
 import compiler
+from layout import Layout
 from layout.layout_tensor import LayoutTensor
 from tensor import InputTensor, OutputTensor
 from runtime.asyncrt import DeviceContext, DeviceContextPtr
 from gpu import block_idx, thread_idx, block_dim
+from gpu.sync import barrier
+from memory import AddressSpace
 
 alias QK_MXFP4: Int = 32
 alias BLOCK_TOKENS: Int = 32
 alias BLOCK_OUT: Int = 32
 alias THREADS_TOKENS: Int = 32
 alias THREADS_OUT: Int = 4
+alias BLOCK_QM: Int = 16
+alias BLOCK_QN: Int = 16
+alias BLOCK_QK: Int = 64
+alias TILE_DTYPE = DType.bfloat16
+
+alias MXFP4_LUT = SIMD[DType.float32, 16,](
+    0.0,
+    0.5,
+    1.0,
+    1.5,
+    2.0,
+    3.0,
+    4.0,
+    6.0,
+    -0.0,
+    -0.5,
+    -1.0,
+    -1.5,
+    -2.0,
+    -3.0,
+    -4.0,
+    -6.0,
+)
+
+# MXFP4 layout (per OCP MX spec):
+# - Groups of 32 FP4(E2M1) elements share one E8M0 (power-of-two) scale byte.
+# - Two FP4 codes are packed per byte; the lower nibble stores the lower-numbered
+#   element, the upper nibble stores the upper element. Kernels must decode in
+#   that order to match checkpoint serialization.
+# - Scales are stored alongside the packed tensor so kernels can stream
+#   decode without materialising BF16 weights in HBM.
 
 
 @always_inline
@@ -60,39 +94,15 @@ fn fp32_to_e8m0_from_block_max(max_val: Float32) -> UInt8:
 
 @always_inline
 fn unit_from_code(code: UInt8) -> Float32:
-    var c: Int = Int(code)
-    if c == 0:
-        return 0.0
-    elif c == 1:
-        return 0.5
-    elif c == 2:
-        return 1.0
-    elif c == 3:
-        return 1.5
-    elif c == 4:
-        return 2.0
-    elif c == 5:
-        return 3.0
-    elif c == 6:
-        return 4.0
-    elif c == 7:
-        return 6.0
-    elif c == 8:
-        return -0.0
-    elif c == 9:
-        return -0.5
-    elif c == 10:
-        return -1.0
-    elif c == 11:
-        return -1.5
-    elif c == 12:
-        return -2.0
-    elif c == 13:
-        return -3.0
-    elif c == 14:
-        return -4.0
-    else:
-        return -6.0
+    return MXFP4_LUT[Int(code)]
+
+
+@always_inline
+fn decode_byte_pair(byte_val: UInt8, scale: Float32) -> SIMD[DType.float32, 2]:
+    return SIMD[DType.float32, 2](
+        unit_from_code(byte_val & UInt8(0x0F)) * scale,
+        unit_from_code(byte_val >> 4) * scale,
+    )
 
 
 @always_inline
@@ -150,7 +160,7 @@ struct MXFP4QuantizeEXQ:
         if target == "cpu":
             _mxfp4_quantize_cpu(X, Q, E)
         else:
-            _mxfp4_quantize_cpu(X, Q, E)  # TODO: GPU path pending port
+            raise Error("mxfp4_quantize: GPU target not yet implemented")
 
 
 fn _mxfp4_quantize_cpu(
@@ -217,7 +227,7 @@ struct MXFP4DequantizeEXQ:
         if target == "cpu":
             _mxfp4_dequantize_cpu(Q, E, X)
         else:
-            _mxfp4_dequantize_cpu(Q, E, X)  # TODO: GPU path pending port
+            raise Error("mxfp4_dequantize: GPU target not yet implemented")
 
 
 fn _mxfp4_dequantize_cpu(Q: LayoutTensor, E: LayoutTensor, mut X: LayoutTensor):
@@ -274,7 +284,7 @@ struct MXFP4QMatVecF32EXQ:
         if target == "cpu":
             _mxfp4_matvec_cpu(Q, E, Xv, Y)
         else:
-            _mxfp4_matvec_cpu(Q, E, Xv, Y)  # TODO: GPU path pending port
+            raise Error("mxfp4_matvec: GPU target not yet implemented")
 
 
 fn _mxfp4_matvec_cpu(
@@ -292,10 +302,9 @@ fn _mxfp4_matvec_cpu(
             var x_base = b * QK_MXFP4
             for j in range(QK_MXFP4 // 2):
                 var byte0: UInt8 = Q[r, q_base + j].cast[DType.uint8]()[0]
-                var i0: UInt8 = byte0 & UInt8(0x0F)
-                var i1: UInt8 = byte0 >> 4
-                var v0 = unit_from_code(i0) * d
-                var v1 = unit_from_code(i1) * d
+                var pair = decode_byte_pair(byte0, d)
+                var v0 = pair[0]
+                var v1 = pair[1]
                 var x0: Float32 = Xv[x_base + j].cast[DType.float32]()[0]
                 var x1: Float32 = Xv[x_base + j + QK_MXFP4 // 2].cast[
                     DType.float32
@@ -342,7 +351,8 @@ struct MXFP4QMatMulF32EXQ:
         if target == "cpu":
             _mxfp4_matmul_cpu(Q, E, B, Y)
         else:
-            _mxfp4_matmul_cpu(Q, E, B, Y)  # TODO: GPU path pending port
+            var dev = ctx.get_device_context()
+            _mxfp4_qmatmul_gpu(dev, Q, E, B, Y)
 
 
 fn _mxfp4_matmul_cpu(
@@ -362,16 +372,138 @@ fn _mxfp4_matmul_cpu(
                 var k_base = b * QK_MXFP4
                 for j in range(QK_MXFP4 // 2):
                     var byte0: UInt8 = Q[m, q_base + j].cast[DType.uint8]()[0]
-                    var i0: UInt8 = byte0 & UInt8(0x0F)
-                    var i1: UInt8 = byte0 >> 4
-                    var v0: Float32 = unit_from_code(i0) * d
-                    var v1: Float32 = unit_from_code(i1) * d
+                    var pair = decode_byte_pair(byte0, d)
+                    var v0: Float32 = pair[0]
+                    var v1: Float32 = pair[1]
                     var b0: Float32 = B[k_base + j, n].cast[DType.float32]()[0]
                     var b1: Float32 = B[k_base + j + QK_MXFP4 // 2, n].cast[
                         DType.float32
                     ]()[0]
                     acc += v0 * b0 + v1 * b1
             Y[m, n] = acc.cast[Y.dtype]()
+
+
+fn _mxfp4_qmatmul_kernel[
+    q_dtype: DType,
+    e_dtype: DType,
+    b_dtype: DType,
+    out_dtype: DType,
+](
+    Q: LayoutTensor[q_dtype],
+    E: LayoutTensor[e_dtype],
+    B: LayoutTensor[b_dtype],
+    mut Y: LayoutTensor[out_dtype],
+) raises:
+    alias entries_per_block = QK_MXFP4 // 2
+    alias groups_per_iter = BLOCK_QK // QK_MXFP4
+    var num_blocks = Q.shape[1]() // entries_per_block
+    var row_tile = Int(block_idx.x) * BLOCK_QM
+    var col_tile = Int(block_idx.y) * BLOCK_QN
+    var local_row = Int(thread_idx.x)
+    var local_col = Int(thread_idx.y)
+    var global_row = row_tile + local_row
+    var global_col = col_tile + local_col
+
+    var q_tile = LayoutTensor[
+        TILE_DTYPE,
+        Layout.row_major(BLOCK_QM, BLOCK_QK),
+        MutAnyOrigin,
+        address_space = AddressSpace.SHARED,
+    ].stack_allocation()
+    var b_tile = LayoutTensor[
+        TILE_DTYPE,
+        Layout.row_major(BLOCK_QK, BLOCK_QN),
+        MutAnyOrigin,
+        address_space = AddressSpace.SHARED,
+    ].stack_allocation()
+
+    var acc: Float32 = 0.0
+    var block_iter = 0
+    while block_iter < num_blocks:
+        var groups = min_int(groups_per_iter, num_blocks - block_iter)
+        var tile_k = groups * QK_MXFP4
+        var global_k_base = block_iter * QK_MXFP4
+
+        # Dequantize weights (Q/E) into shared memory
+        var row_loader = local_row
+        while row_loader < BLOCK_QM:
+            var target_row = row_tile + row_loader
+            if target_row < Q.shape[0]():
+                var g = 0
+                while g < groups:
+                    var block_idx = block_iter + g
+                    var scale: Float32 = e8m0_to_fp32(
+                        E[target_row, block_idx].cast[DType.uint8]()[0]
+                    )
+                    var q_base = block_idx * entries_per_block
+                    var byte_idx = local_col
+                    while byte_idx < entries_per_block:
+                        if byte_idx < entries_per_block:
+                            var byte0: UInt8 = Q[
+                                target_row, q_base + byte_idx
+                            ].cast[DType.uint8]()[0]
+                            var pair = decode_byte_pair(byte0, scale)
+                            var col_base = g * QK_MXFP4 + byte_idx
+                            q_tile[row_loader, col_base] = pair[0].cast[
+                                TILE_DTYPE
+                            ]()
+                            q_tile[
+                                row_loader, col_base + entries_per_block
+                            ] = pair[1].cast[TILE_DTYPE]()
+                        byte_idx += BLOCK_QN
+                    g += 1
+            row_loader += BLOCK_QM
+
+        # Load dense activation tile into shared memory
+        var k_loader = local_row
+        while k_loader < tile_k:
+            var global_k = global_k_base + k_loader
+            var b_val = Float32(0.0)
+            if global_k < B.shape[0]() and global_col < B.shape[1]():
+                b_val = B[global_k, global_col].cast[DType.float32]()[0]
+            b_tile[k_loader, local_col] = b_val.cast[TILE_DTYPE]()
+            k_loader += BLOCK_QM
+
+        barrier()
+
+        if global_row < Y.shape[0]() and global_col < Y.shape[1]():
+            var kk = 0
+            while kk < tile_k:
+                var q_val: Float32 = q_tile[local_row, kk].cast[
+                    DType.float32
+                ]()[0]
+                var b_val: Float32 = b_tile[kk, local_col].cast[
+                    DType.float32
+                ]()[0]
+                acc += q_val * b_val
+                kk += 1
+        barrier()
+
+        block_iter += groups
+
+    if global_row < Y.shape[0]() and global_col < Y.shape[1]():
+        Y[global_row, global_col] = acc.cast[out_dtype]()
+
+
+fn _mxfp4_qmatmul_gpu(
+    ctx: DeviceContext,
+    Q: LayoutTensor,
+    E: LayoutTensor,
+    B: LayoutTensor,
+    mut Y: LayoutTensor,
+) raises:
+    var grid_x = ceil_div(Y.shape[0](), BLOCK_QM)
+    var grid_y = ceil_div(Y.shape[1](), BLOCK_QN)
+    ctx.enqueue_function[
+        _mxfp4_qmatmul_kernel[Q.dtype, E.dtype, B.dtype, Y.dtype]
+    ](
+        Q,
+        E,
+        B,
+        Y,
+        grid_dim=(grid_x, grid_y),
+        block_dim=(BLOCK_QM, BLOCK_QN),
+    )
 
 
 # GPU tiled: BMxBN block of Y, tile B into shared, dequant Q on the fly.
@@ -432,8 +564,9 @@ fn _mxfp4_grouped_matmul_cpu(
                     var idx1 = idx0 + entries_per_block
                     var x0: Float32 = hidden[t, idx0].cast[DType.float32]()[0]
                     var x1: Float32 = hidden[t, idx1].cast[DType.float32]()[0]
-                    var v0 = unit_from_code(byte0 & UInt8(0x0F)) * scale
-                    var v1 = unit_from_code(byte0 >> 4) * scale
+                    var pair = decode_byte_pair(byte0, scale)
+                    var v0 = pair[0]
+                    var v1 = pair[1]
                     acc += v0 * x0 + v1 * x1
             Y[t, m] = acc.cast[Y.dtype]()
 
@@ -503,8 +636,9 @@ fn _mxfp4_grouped_matmul_kernel[
                     var x1: Float32 = hidden[token_idx, idx1].cast[
                         DType.float32
                     ]()[0]
-                    var v0 = unit_from_code(byte0 & UInt8(0x0F)) * scale
-                    var v1 = unit_from_code(byte0 >> 4) * scale
+                    var pair = decode_byte_pair(byte0, scale)
+                    var v0 = pair[0]
+                    var v1 = pair[1]
                     acc += v0 * x0 + v1 * x1
             if token_tile == 0 and out_tile == 0 and block_idx.z == 0:
                 print(
