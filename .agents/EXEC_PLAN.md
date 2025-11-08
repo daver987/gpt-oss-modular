@@ -56,6 +56,16 @@ Author integration tests under `tests/test_responses_api.py` that exercise the n
 
 Add linting (ruff) and formatting enforcement via Pixi tasks. Introduce GitHub Actions workflow files or local scripts that run `pixi run lint`, `pixi run test`, and the kernel tests. Instrument the server with minimal logging and `/health` and `/metrics` endpoints; expose counters for request latency and MAX upstream errors. Provide guidance in the README on interpreting logs and metrics. Ensure all documentation references Pixi. Finish by updating the Decision Log with any deviations and marking completed tasks in the Progress checklist.
 
+### Milestone 8: Hopper MXFP4 Kernel Parity
+
+**Goal:** Align the MXFP4 GPU kernel with `PLAN_LIKE_TRITON_UPDATE.md` so H100 PCIe boards run GPT-OSS with the intended W4A16 GEMM.
+
+1. **Runtime toggles (DONE).** Keep `GPTOSS_MXFP4_FORCE_CPU=1` (force CPU fallback) and `GPTOSS_MXFP4_COMPARE_CPU=1` (GPU + CPU reference diff). Document these in the README for debugging.
+2. **Kernel instrumentation.** Add per-tile assertions/logging (hidden-width vs. packed-width, expert index ranges, tile coordinates) so GPU faults emit actionable errors instead of silent crashes. Guard verbose logs behind env vars.
+3. **Tiling skeleton.** Replace the scalar GPU loop with BLOCK_M/BLOCK_N/BLOCK_K tiling, double-buffered SMEM, async copies/TMA for BF16 activations, packed MXFP4 tiles + E8M0 scales, LUT-based FP4→BF16 decode, and placeholder WGMMA calls.
+4. **Split-K + fused gather.** Loop over router top‑k experts in the kernel, apply gate weights, and add Split‑K grid stripes with FP32 atomics so small-M inference still saturates Hopper.
+5. **Telemetry checkpoints.** Capture VRAM usage and kernel timing as the new kernel comes online; note in the Decision Log when the H100 PCIe board stops stalling at ~98% VRAM.
+
 
 ## Testing and Acceptance
 
