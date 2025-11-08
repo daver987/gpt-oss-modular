@@ -48,6 +48,17 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 
 This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) now happens inside `gptoss-120-server/`. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
 
+### Tooling
+
+You need the following command-line tools on your PATH before building kernels or running MAX:
+
+- **Pixi** (manages the Python/Modular toolchain). Install from https://pixi.sh and ensure `pixi --version` works.
+- **Bazel 6.x** (used to build Mojo kernels). Install via your OS package manager or Bazelisk.
+- **Modular MAX & Mojo** (nightly channel recommended) so `max --version` and `mojo --version` succeed.
+- **GPU diagnostics** (`nvidia-smi` on NVIDIA, `rocminfo` on AMD) so the build scripts can detect devices.
+
+Run `pixi run env-check` anytime you bring up a new machine; it prints the versions above plus Python site-packages and warns when something is missing.
+
 ### Environment variables
 
 The Makefile reads a local `.env` file (see `.env.example`) and requires `MODEL_CACHE` so weights land on a disk with enough space. Optional variables such as `HUGGINGFACE_HUB_TOKEN` can go in the same file if you prefer environment-based auth over `hf auth login`.
@@ -131,6 +142,39 @@ curl -N http://localhost:9000/v1/responses \
 
 Watch for `response.output_item.added` and `response.code_interpreter_call.*` events before the final `response.completed`, proving that tool streaming works even when the Exa/browser tool is disabled.
 
+### MXFP4 repro harness
+
+Use `scripts/mxfp4_gpu_repro.py` to capture deterministic MXFP4 grouped-matmul runs for debugging. The harness seeds synthetic weights/assignments, runs the MAX graph on the selected device, and can diff GPU vs CPU outputs while saving logs.
+
+```
+pixi run -- python scripts/mxfp4_gpu_repro.py \
+  --device gpu \
+  --compare \
+  --kernels kernels \
+  --log repro.json \
+  --dump repro.npy
+```
+
+If you only have a CPU handy, switch `--device cpu` to produce the reference tensor and swap in bazel-built kernels later when re-testing on GPU hardware.
+
+### MXFP4 Mojo kernels via Bazel
+
+We wrap the Mojo sources in a Bazel target so you can produce a reusable `.mojopkg` for MAX without leaving this repo:
+
+```
+pixi run env-check  # optional: confirm toolchain
+pixi run build-kernels
+```
+
+The helper script shells out to Bazel with `PIXICMD="pixi run --"` so Mojo/MAX env vars are available. If you prefer to run Bazel manually, either set `PIXICMD` yourself or point at a specific Mojo binary:
+
+```
+PIXICMD="pixi run --" bazel build //kernels:mxfp4_kernels_pkg
+bazel build --action_env=MOJO_BIN=/absolute/path/to/mojo //kernels:mxfp4_kernels_pkg
+```
+
+The script copies the result into `kernels/dist/mxfp4_kernels.mojopkg` alongside a JSON manifest. Point `GPTOSS_MXFP4_KERNELS` at `$(pwd)/kernels/dist` (or the absolute path to that directory) when launching MAX.
+
 ### Notes
 
 Harmony: gpt-oss expects Harmony formatting; MAX will apply the model’s HF chat_template.jinja automatically, and the shim keeps Responses semantics while forwarding messages intact.
@@ -167,6 +211,14 @@ python server/responses_app.py \
   --browser-tool on \
   --code-interpreter off
 ```
+
+## Working with MXFP4 kernels
+
+### GPU kernel status
+
+The MXFP4 matmul path now uses a shared-memory tiled GPU kernel (16×16 output tiles, 64-wide K chunks) that dequantizes MXFP4 blocks cooperatively before accumulating into registers. This keeps weights packed in HBM and mirrors the structure we’ll extend with Tensor Core WGMMA/TMA in the next Milestone. Tensor Core acceleration and Split-K are still TODO, so expect the current kernel to be functionally correct but not yet Hopper-fast.
+
+If you need deterministic behavior or are debugging graph integration, force the CPU path with `GPTOSS_MXFP4_FORCE_CPU=1` or use the repro harness described above.
 
 ## Observability
 

@@ -31,3 +31,4 @@ test = { cmd = ["pytest"], cwd = "." }
 lint = { cmd = ["ruff", "check", "."], cwd = "." }
 test-kernels = { cmd = ["pytest", "-k", "mxfp4"], cwd = "." }
 cleanup-workspace = { cmd = ["python", "scripts/cleanup_workspace.py"], cwd = "." }
+build-kernels = { cmd = ["python", "scripts/build_kernels.py"], cwd = "." }

@@ -22,6 +22,9 @@ jobs:
       - name: Resolve environment
         run: pixi install
 
+      - name: Env check
+        run: pixi run env-check
+
       - name: Ruff lint
         run: pixi run lint
 
