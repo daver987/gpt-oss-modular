@@ -80,9 +80,10 @@ Steps:
    - Decode FP4 via a 16-entry LUT and multiplies with the decoded E8M0 scale.
    - Invoke Tensor Core MMA (BF16×BF16→FP32) with Split-K support; accumulate per-gate contributions.
    - Handle ragged tails and ensure barrier counts match block dimensions.
-3. **Validation**
-   - GPU tests in `tests/mojo/test_mxfp4_kernels.py` comparing outputs to CPU reference (guarded by accelerator availability).
-   - `scripts/mxfp4_gpu_repro.py` extended to load Bazel artifacts (`--kernels-path`) and dump diagnostic logs (tile sizes, occupancy).
+3. **Validation / Benchmarking (H100 environment)**
+   - On H100, run `scripts/mxfp4_gpu_repro.py --device gpu --kernels kernels/dist --compare` for a correctness diff against the CPU reference.
+   - Use MAX’s benchmarking utilities (see `modular/examples/custom_ops/benchmarks.mojo`, `modular/max/tools/benchmarks`, and the repo CLAUDEs) to capture latency/throughput for the MXFP4 op. Log results + configs in the ExecPlan Decision Log.
+   - When iterating on WGMMA/TMA, profile with `max bench`/`nsys` and record the working tile sizes, Split-K factors, and occupancy observations so we can reproduce the setup.
 
 Acceptance: `bazel build //kernels:mxfp4` succeeds; GPU tests match reference within tolerance; docs describe tile/default configs and how to override env vars (e.g., `BLOCK_M`, `SPLIT_K`).
 
@@ -181,6 +182,16 @@ Acceptance: CI artifacts include kernel packages; observability docs describe me
 - When modifying kernels, capture tile sizes/Split-K settings and perf notes via `scripts/mxfp4_gpu_repro.py --log` and add summaries to the Decision Log.
 - Keep this ExecPlan accurate: after each working block record what changed, which milestone moved, and any open risks.
 - For GPU testing, prefer the dummy MXFP4 fixtures first, then graduate to GPT-OSS-20B before attempting 120B.
+
+## H100 Benchmarking Primer
+
+- Once on an H100 node, use the MAX benchmarking utilities (`modular/max/tools/benchmarks`, `examples/custom_ops/benchmarks.mojo`) to measure the custom op. These scripts are documented in the repo CLAUDEs.
+- Record every run in the Decision Log (tile sizes, Split-K, occupancy, tokens/sec).
+- While tuning, rely on:
+  - `scripts/mxfp4_gpu_repro.py --compare` for correctness.
+  - `max bench` or `max profile` for latency/throughput.
+  - `nsys profile` when debugging stalls (async copy overlap, barrier waits).
+- Keep `PLAN_LIKE_TRITON_UPDATE.md` open — it lists the target WGMMA shapes, async copy ordering, and debugging checklist for “GPU dies instantly” failures.
 
 
 ---
