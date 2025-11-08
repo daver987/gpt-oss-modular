@@ -9,6 +9,10 @@ from runtime.asyncrt import DeviceContext, DeviceContextPtr
 from gpu import block_idx, thread_idx, block_dim
 
 alias QK_MXFP4: Int = 32
+alias BLOCK_TOKENS: Int = 32
+alias BLOCK_OUT: Int = 32
+alias THREADS_TOKENS: Int = 32
+alias THREADS_OUT: Int = 4
 
 
 @always_inline
@@ -446,20 +450,8 @@ fn _mxfp4_grouped_matmul_kernel[
     assignments: LayoutTensor,
     mut Y: LayoutTensor[out_dtype],
 ) raises:
-    var token_idx = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
-    var out_idx = Int(block_idx.y) * Int(block_dim.y) + Int(thread_idx.y)
-    if token_idx >= hidden.shape[0]() or out_idx >= Y.shape[1]():
-        return
-    var expert_idx_raw = assignments[token_idx].cast[DType.int32]()[0]
-    if expert_idx_raw < 0 or expert_idx_raw >= Int(Q.shape[0]()):
-        raise Error(
-            "mxfp4_grouped_matmul: assignment index ",
-            expert_idx_raw,
-            " is outside valid expert range [0, ",
-            Q.shape[0]() - 1,
-            "]",
-        )
-    var expert_idx = Int(expert_idx_raw)
+    var token_tile = Int(block_idx.x) * BLOCK_TOKENS
+    var out_tile = Int(block_idx.y) * BLOCK_OUT
     var packed_width = Q.shape[2]()
     var hidden_width = hidden.shape[1]()
     if hidden_width != packed_width * 2:
@@ -472,25 +464,62 @@ fn _mxfp4_grouped_matmul_kernel[
         )
     alias entries_per_block = QK_MXFP4 // 2
     var num_blocks = packed_width // entries_per_block
-    var acc: Float32 = 0.0
-    for block in range(num_blocks):
-        var scale: Float32 = e8m0_to_fp32(
-            E[expert_idx, out_idx, block].cast[DType.uint8]()[0]
-        )
-        var q_base = block * entries_per_block
-        var hidden_base = block * QK_MXFP4
-        for j in range(entries_per_block):
-            var byte0: UInt8 = Q[expert_idx, out_idx, q_base + j].cast[
-                DType.uint8
-            ]()[0]
-            var idx0 = hidden_base + j
-            var idx1 = idx0 + entries_per_block
-            var x0: Float32 = hidden[token_idx, idx0].cast[DType.float32]()[0]
-            var x1: Float32 = hidden[token_idx, idx1].cast[DType.float32]()[0]
-            var v0 = unit_from_code(byte0 & UInt8(0x0F)) * scale
-            var v1 = unit_from_code(byte0 >> 4) * scale
-            acc += v0 * x0 + v1 * x1
-    Y[token_idx, out_idx] = acc.cast[out_dtype]()
+
+    var token_idx = token_tile + Int(thread_idx.x)
+    while token_idx < token_tile + BLOCK_TOKENS:
+        if token_idx >= hidden.shape[0]():
+            break
+        var expert_idx_raw = assignments[token_idx].cast[DType.int32]()[0]
+        if expert_idx_raw < 0 or expert_idx_raw >= Int(Q.shape[0]()):
+            raise Error(
+                "mxfp4_grouped_matmul: assignment index ",
+                expert_idx_raw,
+                " is outside valid expert range [0, ",
+                Q.shape[0]() - 1,
+                "]",
+            )
+        var expert_idx = Int(expert_idx_raw)
+
+        var out_idx = out_tile + Int(thread_idx.y)
+        while out_idx < out_tile + BLOCK_OUT:
+            if out_idx >= Y.shape[1]():
+                break
+            var acc: Float32 = 0.0
+            for block in range(num_blocks):
+                var scale: Float32 = e8m0_to_fp32(
+                    E[expert_idx, out_idx, block].cast[DType.uint8]()[0]
+                )
+                var q_base = block * entries_per_block
+                var hidden_base = block * QK_MXFP4
+                for j in range(entries_per_block):
+                    var byte0: UInt8 = Q[expert_idx, out_idx, q_base + j].cast[
+                        DType.uint8
+                    ]()[0]
+                    var idx0 = hidden_base + j
+                    var idx1 = idx0 + entries_per_block
+                    var x0: Float32 = hidden[token_idx, idx0].cast[
+                        DType.float32
+                    ]()[0]
+                    var x1: Float32 = hidden[token_idx, idx1].cast[
+                        DType.float32
+                    ]()[0]
+                    var v0 = unit_from_code(byte0 & UInt8(0x0F)) * scale
+                    var v1 = unit_from_code(byte0 >> 4) * scale
+                    acc += v0 * x0 + v1 * x1
+            if token_tile == 0 and out_tile == 0 and block_idx.z == 0:
+                print(
+                    "mxfp4_tile debug tok=",
+                    token_idx,
+                    "out=",
+                    out_idx,
+                    "packed_width=",
+                    packed_width,
+                    "num_blocks=",
+                    num_blocks,
+                )
+            Y[token_idx, out_idx] = acc.cast[out_dtype]()
+            out_idx += Int(block_dim.y)
+        token_idx += Int(block_dim.x)
 
 
 fn _mxfp4_grouped_matmul_gpu(
@@ -501,10 +530,8 @@ fn _mxfp4_grouped_matmul_gpu(
     assignments: LayoutTensor,
     mut Y: LayoutTensor,
 ) raises:
-    var block_x = 32
-    var block_y = 4
-    var grid_x = ceil_div(hidden.shape[0](), block_x)
-    var grid_y = ceil_div(Y.shape[1](), block_y)
+    var grid_x = ceil_div(hidden.shape[0](), BLOCK_TOKENS)
+    var grid_y = ceil_div(Y.shape[1](), BLOCK_OUT)
     ctx.enqueue_function[
         _mxfp4_grouped_matmul_kernel[hidden.dtype, Q.dtype, E.dtype, Y.dtype]
     ](
@@ -514,7 +541,7 @@ fn _mxfp4_grouped_matmul_gpu(
         assignments,
         Y,
         grid_dim=(grid_x, grid_y),
-        block_dim=(block_x, block_y),
+        block_dim=(THREADS_TOKENS, THREADS_OUT),
     )
 
 

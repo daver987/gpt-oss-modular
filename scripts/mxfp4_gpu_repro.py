@@ -16,12 +16,27 @@ from gpt_oss_max.testing.mxfp4 import MXFP4Reference
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="MXFP4 grouped matmul repro")
-    parser.add_argument("--force-cpu", action="store_true", help="Run with GPTOSS_MXFP4_FORCE_CPU=1")
-    parser.add_argument("--dump", type=Path, help="Path to save the resulting tensor (numpy .npy)")
+    parser.add_argument(
+        "--force-cpu",
+        action="store_true",
+        help="Run with GPTOSS_MXFP4_FORCE_CPU=1",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="Enable GPTOSS_MXFP4_COMPARE_CPU to diff GPU vs CPU outputs",
+    )
+    parser.add_argument(
+        "--dump",
+        type=Path,
+        help="Path to save the resulting tensor (numpy .npy)",
+    )
     args = parser.parse_args()
 
     if args.force_cpu:
         os.environ["GPTOSS_MXFP4_FORCE_CPU"] = "1"
+    if args.compare:
+        os.environ["GPTOSS_MXFP4_COMPARE_CPU"] = "1"
 
     hidden_dim = 32
     moe_dim = 32

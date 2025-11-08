@@ -103,6 +103,13 @@ class MXFP4Linear:
             result = result.to(orig_device)
 
         if compare_cpu:
+            ops.print(
+                "GPTOSS_MXFP4_COMPARE inputs:",
+                "tokens=",
+                hidden_states.shape[0],
+                "out_features=",
+                self.out_features,
+            )
             cpu_hidden = hidden_states.to(DeviceRef.CPU())
             cpu_assignments = expert_assignments.to(DeviceRef.CPU())
             cpu_q, cpu_e = self._cpu_weights()
