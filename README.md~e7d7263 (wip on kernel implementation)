@@ -46,18 +46,7 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 
 ### Workspace layout
 
-This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) happens directly inside this `gpt-oss-modular/` tree. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
-
-### Tooling
-
-You need the following command-line tools on your PATH before building kernels or running MAX:
-
-- **Pixi** (manages the Python/Modular toolchain). Install from https://pixi.sh and ensure `pixi --version` works.
-- **Bazel 6.x** (used to build Mojo kernels). Install via your OS package manager or Bazelisk.
-- **Modular MAX & Mojo** (nightly channel recommended) so `max --version` and `mojo --version` succeed.
-- **GPU diagnostics** (`nvidia-smi` on NVIDIA, `rocminfo` on AMD) so the build scripts can detect devices.
-
-Run `pixi run env-check` anytime you bring up a new machine; it prints the versions above plus Python site-packages and warns when something is missing.
+This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) now happens inside `gptoss-120-server/`. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
 
 ### Environment variables
 
@@ -142,39 +131,6 @@ curl -N http://localhost:9000/v1/responses \
 
 Watch for `response.output_item.added` and `response.code_interpreter_call.*` events before the final `response.completed`, proving that tool streaming works even when the Exa/browser tool is disabled.
 
-### MXFP4 repro harness
-
-Use `tools/mxfp4_gpu_repro.py` to capture deterministic MXFP4 grouped-matmul runs for debugging. The harness seeds synthetic weights/assignments, runs the MAX graph on the selected device, and can diff GPU vs CPU outputs while saving logs.
-
-```
-pixi run -- python tools/mxfp4_gpu_repro.py \
-  --device gpu \
-  --compare \
-  --kernels kernels \
-  --log repro.json \
-  --dump repro.npy
-```
-
-If you only have a CPU handy, switch `--device cpu` to produce the reference tensor and swap in bazel-built kernels later when re-testing on GPU hardware.
-
-### MXFP4 Mojo kernels via Bazel
-
-We wrap the Mojo sources in a Bazel target so you can produce a reusable `.mojopkg` for MAX without leaving this repo:
-
-```
-pixi run env-check  # optional: confirm toolchain
-pixi run build-kernels
-```
-
-The helper script shells out to Bazel with `PIXICMD="pixi run --"` so Mojo/MAX env vars are available. If you prefer to run Bazel manually, either set `PIXICMD` yourself or point at a specific Mojo binary:
-
-```
-PIXICMD="pixi run --" bazel build //packages/mojo-kernels/kernels:mxfp4_kernels_pkg
-bazel build --action_env=MOJO_BIN=/absolute/path/to/mojo //packages/mojo-kernels/kernels:mxfp4_kernels_pkg
-```
-
-The script copies the result into `packages/mojo-kernels/kernels/dist/mxfp4_kernels.mojopkg` alongside a JSON manifest. Point `GPTOSS_MXFP4_KERNELS` at `$(pwd)/packages/mojo-kernels/kernels/dist` (or the absolute path to that directory) when launching MAX.
-
 ### Notes
 
 Harmony: gpt-oss expects Harmony formatting; MAX will apply the model’s HF chat_template.jinja automatically, and the shim keeps Responses semantics while forwarding messages intact.
@@ -188,12 +144,12 @@ MXFP4 toggles: the loader enables MXFP4 automatically when `.weight.q/.weight.e`
 - `MXFP4_MODE=disable` — use BF16 weights (Makefile helper; sets the env var above).
 - `MXFP4_MODE=force` — require MXFP4 shards.
 - `GPTOSS_MAX_DISABLE_MXFP4=1` / `GPTOSS_MAX_FORCE_MXFP4=1` — direct env toggles if you are invoking MAX without the Makefile.
-- `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `packages/mojo-kernels/kernels/dist` folder if you run outside the repo tree.
+- `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `kernels/` folder if you run outside the repo tree.
 - If your MAX SDK exposes `--encoding mxfp4`, pass it to `max serve` to request the quantized graph explicitly; otherwise rely on the env toggles above.
 
 Responses server knobs:
 
-- `RESPONSES_BACKEND` (`max` or `stub`) controls whether requests are proxied to MAX or handled locally. The CLI flag `--backend` on `apps/responses-api/src/responses_api/main.py` mirrors this.
+- `RESPONSES_BACKEND` (`max` or `stub`) controls whether requests are proxied to MAX or handled locally. The CLI flag `--backend` on `server/responses_app.py` mirrors this.
 - `RESPONSES_STUB_TEXT` provides deterministic text for stub mode.
 - `ENABLE_BROWSER_TOOL` / `ENABLE_CODE_INTERPRETER` (or the CLI flags `--browser-tool {on,off}` and `--code-interpreter {on,off}`) toggle tool availability in Harmony messages.
 - `REQUEST_TIMEOUT` and `STREAM_CHUNK_SIZE` map to `--request-timeout` / `--stream-chunk-size` for long-running or high-frequency streams.
@@ -205,20 +161,12 @@ Examples:
 make responses-shim RESPONSES_BACKEND=stub RESPONSES_STUB_TEXT="MXFP4 stub"
 
 # Run directly with custom knobs
-python apps/responses-api/src/responses_api/main.py \
+python server/responses_app.py \
   --backend max \
   --upstream http://127.0.0.1:8000 \
   --browser-tool on \
   --code-interpreter off
 ```
-
-## Working with MXFP4 kernels
-
-### GPU kernel status
-
-The MXFP4 matmul path now uses a shared-memory tiled GPU kernel (16×16 output tiles, 64-wide K chunks) that dequantizes MXFP4 blocks cooperatively before accumulating into registers. This keeps weights packed in HBM and mirrors the structure we’ll extend with Tensor Core WGMMA/TMA in the next Milestone. Tensor Core acceleration and Split-K are still TODO, so expect the current kernel to be functionally correct but not yet Hopper-fast.
-
-If you need deterministic behavior or are debugging graph integration, force the CPU path with `GPTOSS_MXFP4_FORCE_CPU=1` or use the repro harness described above.
 
 ## Observability
 

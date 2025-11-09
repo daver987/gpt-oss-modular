@@ -62,7 +62,6 @@ MXFP4_DISABLE_ENV = "GPTOSS_MAX_DISABLE_MXFP4"
 MXFP4_FORCE_ENV = "GPTOSS_MAX_FORCE_MXFP4"
 MXFP4_KERNELS_ENV = "GPTOSS_MXFP4_KERNELS"
 MOJO_LIB_ENV = "MOJO_PACKAGE_LIBRARY_PATH"
-DEFAULT_KERNELS_SUBPATH = Path("packages") / "mojo-kernels" / "kernels" / "dist"
 
 
 def _resolve_kernels_dir() -> Path | None:
@@ -70,7 +69,7 @@ def _resolve_kernels_dir() -> Path | None:
     if override:
         candidate = Path(override).expanduser()
     else:
-        candidate = Path(__file__).resolve().parents[4] / DEFAULT_KERNELS_SUBPATH
+        candidate = Path(__file__).resolve().parents[3] / "kernels"
     return candidate if candidate.exists() else None
 
 
@@ -110,8 +109,7 @@ def should_enable_mxfp4(state_dict: dict[str, object]) -> bool:
     if has_quant and kernels_dir is None:
         raise RuntimeError(
             "MXFP4 weights detected but the custom kernel directory was not found. "
-            f"Set {MXFP4_KERNELS_ENV} or run from the repository root so "
-            f"'{DEFAULT_KERNELS_SUBPATH}' is available."
+            "Set GPTOSS_MXFP4_KERNELS or run from the repository root so 'kernels/' is available."
         )
     return has_quant
 
