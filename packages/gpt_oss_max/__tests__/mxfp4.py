@@ -126,9 +126,7 @@ class MXFP4Reference:
                     i0 = byte_val & 0x0F
                     i1 = byte_val >> 4
                     out[r, x_base + j] = cls.unit_from_code(i0) * d
-                    out[r, x_base + j + QK_MXFP4 // 2] = (
-                        cls.unit_from_code(i1) * d
-                    )
+                    out[r, x_base + j + QK_MXFP4 // 2] = cls.unit_from_code(i1) * d
         return out
 
 
@@ -256,12 +254,13 @@ def run_matmul(
         custom_extensions=[KERNELS_DIR],
     ) as graph:
         (b_in,) = graph.inputs
+        b_cast = ops.cast(b_in, DType.bfloat16)
         q_const = ops.constant(q, dtype=DType.uint8, device=device_ref).tensor
         e_const = ops.constant(e, dtype=DType.uint8, device=device_ref).tensor
         (y_val,) = ops.custom(
-            name="modular_ops::mxfp4_qmatmul_f32_exq",
+            name="modular_ops::mxfp4_qmatmul_exq",
             device=device_ref,
-            values=[q_const, e_const, b_in],
+            values=[q_const, e_const, b_cast],
             out_types=[TensorType(DType.float32, [h, n], device_ref)],
         )
         graph.output(y_val.tensor)
@@ -285,9 +284,7 @@ def run_grouped_matmul(
     out_features = q.shape[1]
     with Graph(
         f"mxfp4_grouped_matmul_{device_kind}",
-        input_types=[
-            TensorType(DType.float32, [tokens, in_features], device_ref)
-        ],
+        input_types=[TensorType(DType.float32, [tokens, in_features], device_ref)],
         custom_extensions=[KERNELS_DIR],
     ) as graph:
         (hidden_in,) = graph.inputs
@@ -300,9 +297,7 @@ def run_grouped_matmul(
             name="modular_ops::mxfp4_grouped_matmul_f32_exq",
             device=device_ref,
             values=[hidden_in, q_const, e_const, assign_const],
-            out_types=[
-                TensorType(DType.float32, [tokens, out_features], device_ref)
-            ],
+            out_types=[TensorType(DType.float32, [tokens, out_features], device_ref)],
         )
         graph.output(out.tensor)
     session = InferenceSession(devices=[device])

@@ -56,9 +56,7 @@ GptOss = cast(
 )
 GptOssConfig = cast(
     "type[_GptOssConfig]",
-    _import_symbol(
-        "max.pipelines.architectures.gpt_oss.model_config", "GptOssConfig"
-    ),
+    _import_symbol("max.pipelines.architectures.gpt_oss.model_config", "GptOssConfig"),
 )
 
 MXFP4_DISABLE_ENV = "GPTOSS_MAX_DISABLE_MXFP4"
@@ -73,15 +71,12 @@ def _resolve_kernels_dir() -> Path | None:
     if override:
         candidate = Path(override).expanduser()
     else:
-        candidate = (
-            Path(__file__).resolve().parents[4] / DEFAULT_KERNELS_SUBPATH
-        )
+        candidate = Path(__file__).resolve().parents[4] / DEFAULT_KERNELS_SUBPATH
     return candidate if candidate.exists() else None
 
 
 def _ensure_mojo_package_path() -> None:
-    """Ensure the Mojo standard library path is discoverable when compiling kernels.
-    """
+    """Ensure the Mojo standard library path is discoverable when compiling kernels."""
 
     if os.environ.get(MOJO_LIB_ENV):
         return
@@ -148,9 +143,7 @@ class GptOssModel(_GptOssModel):
         return_n_logits_type = TensorType(
             DType.int64, shape=["return_n_logits"], device=DeviceRef.CPU()
         )
-        signals = Signals(
-            devices=(DeviceRef(d.label, d.id) for d in self.devices)
-        )
+        signals = Signals(devices=(DeviceRef(d.label, d.id) for d in self.devices))
 
         huggingface_config = self.huggingface_config
         if self.adapter:
@@ -160,9 +153,7 @@ class GptOssModel(_GptOssModel):
                 pipeline_config=self.pipeline_config,
             )
         else:
-            state_dict = {
-                key: value.data() for key, value in self.weights.items()
-            }
+            state_dict = {key: value.data() for key, value in self.weights.items()}
 
         has_mxfp4_weights = should_enable_mxfp4(state_dict)
 
@@ -187,9 +178,7 @@ class GptOssModel(_GptOssModel):
             else:
                 moe_layer.disable_mxfp4()
             if hasattr(block, "mlp_shards"):
-                devices = getattr(
-                    block, "devices", getattr(nn_model, "devices", None)
-                )
+                devices = getattr(block, "devices", getattr(nn_model, "devices", None))
                 if devices:
                     block.mlp_shards = moe_layer.shard(devices)  # type: ignore[attr-defined]
 
@@ -202,14 +191,10 @@ class GptOssModel(_GptOssModel):
         )
         self.state_dict = nn_model.state_dict(auto_initialize=False)
 
-        signals = Signals(
-            devices=(DeviceRef(d.label, d.id) for d in self.devices)
-        )
+        signals = Signals(devices=(DeviceRef(d.label, d.id) for d in self.devices))
 
         kv_inputs = self.kv_manager.input_symbols()
-        flattened_kv_types = [
-            kv_type for sublist in kv_inputs for kv_type in sublist
-        ]
+        flattened_kv_types = [kv_type for sublist in kv_inputs for kv_type in sublist]
 
         kernels_dir = _resolve_kernels_dir()
         graph_kwargs = {}
@@ -230,14 +215,10 @@ class GptOssModel(_GptOssModel):
         ) as graph:
             tokens, return_n_logits, *variadic_args = graph.inputs
 
-            input_row_offsets = [
-                v.tensor for v in variadic_args[: len(self.devices)]
-            ]
+            input_row_offsets = [v.tensor for v in variadic_args[: len(self.devices)]]
             variadic_args = variadic_args[len(self.devices) :]
 
-            signal_buffers = [
-                v.buffer for v in variadic_args[: len(self.devices)]
-            ]
+            signal_buffers = [v.buffer for v in variadic_args[: len(self.devices)]]
             variadic_args = variadic_args[len(self.devices) :]
 
             kv_cache = self._unflatten_kv_inputs(variadic_args)

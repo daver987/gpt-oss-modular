@@ -189,6 +189,8 @@ MXFP4 toggles: the loader enables MXFP4 automatically when `.weight.q/.weight.e`
 - `MXFP4_MODE=force` — require MXFP4 shards.
 - `GPTOSS_MAX_DISABLE_MXFP4=1` / `GPTOSS_MAX_FORCE_MXFP4=1` — direct env toggles if you are invoking MAX without the Makefile.
 - `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `packages/mojo-kernels/kernels/dist` folder if you run outside the repo tree.
+- `GPTOSS_MXFP4_SPLIT_K` — positive integer enabling Split-K along the K dimension (default `1`). When this is greater than 1 the kernel accumulates into FP32 and casts back to the activation dtype afterward.
+- `GPTOSS_MXFP4_PREPACK_SWIZZLE=1` — pre-swizzle MXFP4 `.q/.e` tensors during conversion so Hopper kernels can stream weights in Tensor Core–friendly order. Set this both when converting weights (or pass `prepack_hopper_swizzle=True`) **and** in the runtime environment so the kernel knows to unswizzle the packed tensors.
 - If your MAX SDK exposes `--encoding mxfp4`, pass it to `max serve` to request the quantized graph explicitly; otherwise rely on the env toggles above.
 
 Responses server knobs:
@@ -216,7 +218,7 @@ python apps/responses-api/src/responses_api/main.py \
 
 ### GPU kernel status
 
-The MXFP4 matmul path now uses a shared-memory tiled GPU kernel (16×16 output tiles, 64-wide K chunks) that dequantizes MXFP4 blocks cooperatively before accumulating into registers. This keeps weights packed in HBM and mirrors the structure we’ll extend with Tensor Core WGMMA/TMA in the next Milestone. Tensor Core acceleration and Split-K are still TODO, so expect the current kernel to be functionally correct but not yet Hopper-fast.
+The MXFP4 matmul path now double-buffers activations with Hopper’s TMA engine, decodes packed weights into Tensor Core layouts, and issues BF16×BF16→FP32 WGMMA instructions. Split-K launches (`GPTOSS_MXFP4_SPLIT_K>1`) atomically accumulate partial tiles across the 3rd grid dimension so small-M cases keep the H100 busy. Packed weights can be pre-swizzled offline (`GPTOSS_MXFP4_PREPACK_SWIZZLE=1`) to match the Hopper-friendly load order used by the kernel. Fallback FMA kernels remain available for ragged shapes or when tensor cores are disabled.
 
 If you need deterministic behavior or are debugging graph integration, force the CPU path with `GPTOSS_MXFP4_FORCE_CPU=1` or use the repro harness described above.
 

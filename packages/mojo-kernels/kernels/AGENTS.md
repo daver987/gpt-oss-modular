@@ -1,10 +1,11 @@
 # Kernel Work Notes
 
 ## Current Status
-- Tensor-core MXFP4 matmul path is now available when matrix dimensions are multiples of the env-configurable tile sizes (defaults 128×128×64). It still decodes weights on the fly; TMA/double buffering are upcoming.
+- Tensor-core MXFP4 matmul path is available when matrix dimensions are multiples of the env-configurable tile sizes (defaults 128×128×64). Activations stream through Hopper TMA with double buffering while MXFP4 weights decode directly into Tensor Core layouts.
 - Legacy 16×16×64 FMA kernel remains as a fallback for ragged shapes or when `GPTOSS_MXFP4_DISABLE_WGMMA=1`.
 - Weight decode helpers (`unit_from_code`, `decode_byte_pair`) must remain numerically identical to the CPU reference — adjust once, reuse everywhere.
-- Split-K and TMA pipelines are still TODO (see Milestone 2 for follow-up work).
+- Split-K (grid-z + atomic epilogue) is wired behind `GPTOSS_MXFP4_SPLIT_K`; keep FP32 outputs when you increase it.
+- Offline pre-swizzle for MXFP4 `.q/.e` tensors is available via `GPTOSS_MXFP4_PREPACK_SWIZZLE=1` so Hopper loads align with the Tensor Core layout.
 
 ## Build/Test Checklist
 - `pixi run test-kernels` exercises the CPU reference ops; run on any machine before pushing.

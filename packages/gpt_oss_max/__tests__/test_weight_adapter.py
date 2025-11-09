@@ -58,3 +58,34 @@ def test_convert_safetensor_state_dict_converts_mxfp4_blocks() -> None:
     assert q_data.shape == (2, 64)
     assert e_data.shape == (2, 4)
     assert converted["language_model.lm_head.weight"].dtype.name == "float32"
+
+
+def test_convert_safetensor_state_dict_swizzle_changes_layout() -> None:
+    blocks = np.arange(2 * 8 * 16, dtype=np.uint8).reshape(2, 8, 16)
+    scales = np.arange(2 * 8, dtype=np.uint8).reshape(2, 8)
+
+    state = {
+        "model.layers.0.mlp.experts.down_proj.weight.blocks": _DummyWeight(
+            blocks, "down.blocks"
+        ),
+        "model.layers.0.mlp.experts.down_proj.weight.scales": _DummyWeight(
+            scales, "down.scales"
+        ),
+    }
+
+    base = weight_adapters.convert_safetensor_state_dict(state)
+    swizzled = weight_adapters.convert_safetensor_state_dict(
+        state, prepack_hopper_swizzle=True
+    )
+
+    q_key = "language_model.layers.0.mlp.experts.down_proj.weight.q"
+    e_key = "language_model.layers.0.mlp.experts.down_proj.weight.e"
+
+    assert q_key in base and q_key in swizzled
+    assert e_key in base and e_key in swizzled
+    assert not np.array_equal(
+        np.asarray(base[q_key].data), np.asarray(swizzled[q_key].data)
+    )
+    assert not np.array_equal(
+        np.asarray(base[e_key].data), np.asarray(swizzled[e_key].data)
+    )

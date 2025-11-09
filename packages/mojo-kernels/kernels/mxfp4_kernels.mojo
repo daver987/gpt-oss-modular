@@ -12,14 +12,21 @@ from layout.tensor_core_async import (
     wgmma_c_layout,
 )
 from layout.runtime_layout import RuntimeLayout
+from layout.tma_async import (
+    SharedMemBarrier,
+    TMATensorTile,
+    _tma_desc_tile_layout,
+    create_tma_tile,
+)
 from tensor import InputTensor, OutputTensor
 from runtime.asyncrt import DeviceContext, DeviceContextPtr
 from gpu import block_idx, thread_idx, block_dim, lane_id, warp_id, WARP_SIZE
 from gpu.sync import barrier
 from gpu.host.nvidia.tma import TensorMapSwizzle
 from memory import AddressSpace
-from sys import env_get_bool, env_get_int, align_of
-from utils.index import Index
+from os.atomic import Atomic, Consistency
+from sys import env_get_bool, env_get_int, align_of, size_of
+from utils.index import Index, IndexList
 
 alias QK_MXFP4: Int = 32
 alias BLOCK_TOKENS: Int = 32
@@ -41,6 +48,9 @@ alias DEFAULT_PIPELINE_STAGES: Int = env_get_int[
 alias DEFAULT_DISABLE_WGMMA: Bool = env_get_bool[
     "GPTOSS_MXFP4_DISABLE_WGMMA", False
 ]()
+alias PREPACK_SWIZZLE_ENABLED: Bool = env_get_bool[
+    "GPTOSS_MXFP4_PREPACK_SWIZZLE", False
+]()
 alias TC_BLOCK_M: Int = DEFAULT_BLOCK_M if DEFAULT_BLOCK_M > 0 else 128
 alias TC_BLOCK_N: Int = DEFAULT_BLOCK_N if DEFAULT_BLOCK_N > 0 else 128
 alias TC_BLOCK_K: Int = DEFAULT_BLOCK_K if DEFAULT_BLOCK_K > 0 else 64
@@ -55,6 +65,21 @@ alias ACT_TILE_LAYOUT = tile_layout_k_major[
     TILE_DTYPE, TC_BLOCK_N, TC_BLOCK_K
 ]()
 alias C_TILE_LAYOUT = Layout.row_major(TC_BLOCK_M, TC_BLOCK_N)
+alias MXFP4_SWIZZLE_Q_CHUNK: Int = 64
+alias MXFP4_SWIZZLE_Q_SHIFT: Int = 3
+alias MXFP4_SWIZZLE_E_CHUNK: Int = 8
+alias MXFP4_SWIZZLE_E_SHIFT: Int = 0
+alias ZERO_BLOCK_ROWS: Int = 32
+alias ZERO_BLOCK_COLS: Int = 32
+alias ACT_TILE_SHAPE = Index(TC_BLOCK_N, TC_BLOCK_K)
+alias ACT_TMA_DESC_LAYOUT = _tma_desc_tile_layout[
+    TILE_DTYPE,
+    2,
+    ACT_TILE_SHAPE,
+    True,
+    TensorMapSwizzle.SWIZZLE_128B,
+]()
+alias ACT_TILE_BYTES: Int = ACT_TILE_LAYOUT.size() * size_of[TILE_DTYPE]()
 
 alias MXFP4_LUT = SIMD[DType.float32, 16,](
     0.0,
@@ -156,6 +181,8 @@ fn ceil_div(a: Int, b: Int) -> Int:
 
 @always_inline
 fn e8m0_to_fp32(e: UInt8) -> Float32:
+    if e == 0:
+        return 0.0
     return ldexp(Float32(1.0), Int(e) - 127)
 
 
@@ -165,7 +192,10 @@ fn fp32_to_e8m0_from_block_max(max_val: Float32) -> UInt8:
         return 0
     if max_val < 1e-38:
         return 0
-    var e_est: Float32 = floor(log2(max_val)) - 2.5850000 + 127.0
+    var scaled = max_val / 6.0
+    if scaled <= 0.0:
+        return 0
+    var e_est: Float32 = floor(log2(scaled)) + 127.0
     return UInt8(clamp_f32(e_est, 1.0, 254.0))
 
 
@@ -190,6 +220,24 @@ fn decode_byte_pair_bf16(
     return SIMD[TILE_DTYPE, 2](
         pair[0].cast[TILE_DTYPE](), pair[1].cast[TILE_DTYPE]()
     )
+
+
+@always_inline
+fn _maybe_swizzled_index(
+    idx: Int, row: Int, chunk: Int, xor_shift: Int, total: Int
+) -> Int:
+    if not PREPACK_SWIZZLE_ENABLED:
+        return idx
+    if chunk <= 0 or chunk & (chunk - 1) != 0:
+        return idx
+    if total <= 0:
+        return idx
+    var full = (total // chunk) * chunk
+    if idx < 0 or idx >= full:
+        return idx
+    var mask = chunk - 1
+    var phase = (row & 0x7) << xor_shift
+    return (idx & ~mask) | ((idx & mask) ^ phase)
 
 
 @always_inline
@@ -238,6 +286,8 @@ fn _fill_weight_tile(
     alias tile_elems = TC_BLOCK_M * TC_BLOCK_K
     var linear_tid = Int(thread_idx.x)
     var stride = Int(block_dim.x)
+    var total_q_cols = Q.shape[1]()
+    var total_e_cols = E.shape[1]()
     var zero_idx = linear_tid
     while zero_idx < tile_elems:
         var zr = zero_idx // TC_BLOCK_K
@@ -266,20 +316,34 @@ fn _fill_weight_tile(
         var scale: Float32 = 0.0
         if (
             global_row < max_rows
-            and block_idx < E.shape[1]()
+            and block_idx < total_e_cols
             and block_idx >= 0
         ):
+            var scale_idx = _maybe_swizzled_index(
+                block_idx,
+                global_row,
+                MXFP4_SWIZZLE_E_CHUNK,
+                MXFP4_SWIZZLE_E_SHIFT,
+                total_e_cols,
+            )
             scale = e8m0_to_fp32(
-                E[global_row, block_idx].cast[DType.uint8]()[0]
+                E[global_row, scale_idx].cast[DType.uint8]()[0]
             )
         var packed: UInt8 = 0
         var packed_col = block_idx * entries_per_block + byte_index
         if (
             global_row < Q.shape[0]()
             and packed_col >= 0
-            and packed_col < Q.shape[1]()
+            and packed_col < total_q_cols
         ):
-            packed = Q[global_row, packed_col].cast[DType.uint8]()[0]
+            var src_col = _maybe_swizzled_index(
+                packed_col,
+                global_row,
+                MXFP4_SWIZZLE_Q_CHUNK,
+                MXFP4_SWIZZLE_Q_SHIFT,
+                total_q_cols,
+            )
+            packed = Q[global_row, src_col].cast[DType.uint8]()[0]
         var decoded = decode_byte_pair_bf16(packed, scale)
         var col0 = pair_idx * 2
         if global_row < max_rows and global_k < max_k and col0 < TC_BLOCK_K:
@@ -409,6 +473,36 @@ fn _store_shared_tile_to_output[
             var value = shared_tile[local_row, local_col]
             Y[global_row, global_col] = value.cast[out_dtype]()
         idx += stride
+
+
+fn _atomic_add_shared_tile_to_output(
+    shared_tile: LayoutTensor[
+        DType.float32,
+        C_TILE_LAYOUT,
+        MutAnyOrigin,
+        address_space = AddressSpace.SHARED,
+        alignment=128,
+    ],
+    mut Y: LayoutTensor[DType.float32],
+    row_offset: Int,
+    col_offset: Int,
+):
+    alias tile_elems = TC_BLOCK_M * TC_BLOCK_N
+    var linear_tid = Int(thread_idx.x)
+    var stride = Int(block_dim.x)
+    while linear_tid < tile_elems:
+        var local_row = linear_tid // TC_BLOCK_N
+        var local_col = linear_tid - local_row * TC_BLOCK_N
+        var global_row = row_offset + local_row
+        var global_col = col_offset + local_col
+        if global_row < Y.shape[0]() and global_col < Y.shape[1]():
+            var idx = IndexList[2](global_row, global_col)
+            var linear_idx = Int(Y.runtime_layout(idx))
+            var dst_ptr = Y.ptr.offset(linear_idx)
+            Atomic.fetch_add[ordering = Consistency.ACQUIRE_RELEASE](
+                dst_ptr, shared_tile[local_row, local_col]
+            )
+        linear_tid += stride
 
 
 @always_inline
@@ -628,19 +722,30 @@ fn _mxfp4_matvec_cpu(
 # -----------------------------------------------------------------------------
 # FUSED QMATMUL: (Q[A=H,K/2],E[H,K/32]) × B[K,N] → Y[H,N], float32 accum
 # -----------------------------------------------------------------------------
-@compiler.register("modular_ops::mxfp4_qmatmul_f32_exq")
-struct MXFP4QMatMulF32EXQ:
+@compiler.register("modular_ops::mxfp4_qmatmul_exq")
+struct MXFP4QMatMulEXQ:
     @staticmethod
     fn execute[
-        in_dtype: DType, rank_q: Int, rank_e: Int, target: StaticString
+        out_dtype: DType,
+        in_dtype: DType,
+        rank_q: Int,
+        rank_e: Int,
+        target: StaticString,
     ](
-        out_y: OutputTensor[dtype = DType.float32, rank=2],
+        out_y: OutputTensor[dtype=out_dtype, rank=2],
         q: InputTensor[dtype = DType.uint8, rank=rank_q],
         e: InputTensor[dtype = DType.uint8, rank=rank_e],
         b: InputTensor[dtype=in_dtype, rank=2],
         ctx: DeviceContextPtr,
     ) raises:
-        constrained[in_dtype == DType.float32, "B must be float32"]()
+        constrained[
+            in_dtype == TILE_DTYPE,
+            "B must be bfloat16 for tensor-core path",
+        ]()
+        constrained[
+            out_dtype == DType.float32 or out_dtype == TILE_DTYPE,
+            "Y must be bf16 or float32",
+        ]()
         var Q = q.to_layout_tensor()
         var E = e.to_layout_tensor()
         var B = b.to_layout_tensor()
@@ -826,6 +931,15 @@ fn _mxfp4_qmatmul_fma(
     )
 
 
+fn _zero_output_kernel[
+    dtype: DType,
+](mut Y: LayoutTensor[dtype], M: Int, N: Int,) raises:
+    var row = Int(block_idx.y) * ZERO_BLOCK_ROWS + Int(thread_idx.y)
+    var col = Int(block_idx.x) * ZERO_BLOCK_COLS + Int(thread_idx.x)
+    if row < M and col < N:
+        Y[row, col] = 0
+
+
 fn _mxfp4_qmatmul_tensor_core(
     ctx: DeviceContext,
     Q: LayoutTensor,
@@ -837,17 +951,37 @@ fn _mxfp4_qmatmul_tensor_core(
     alias M = Y.shape[0]()
     alias N = Y.shape[1]()
     alias K = B.shape[0]()
-    if (
-        M % TC_BLOCK_M != 0
-        or N % TC_BLOCK_N != 0
-        or K % TC_BLOCK_K != 0
-        or config.split_k != 1
-    ):
+    if M % TC_BLOCK_M != 0 or N % TC_BLOCK_N != 0 or K % TC_BLOCK_K != 0:
         _mxfp4_qmatmul_fma(ctx, Q, E, B, Y)
         return
 
+    var split_k = config.split_k if config.split_k > 0 else 1
+    if split_k > 1 and Y.dtype != DType.float32:
+        raise Error(
+            "mxfp4_qmatmul: split-k reduction requires float32 output buffer"
+        )
+
     var grid_x = ceil_div(N, TC_BLOCK_N)
     var grid_y = ceil_div(M, TC_BLOCK_M)
+    if split_k > 1:
+        var zero_grid_x = ceil_div(N, ZERO_BLOCK_COLS)
+        var zero_grid_y = ceil_div(M, ZERO_BLOCK_ROWS)
+        ctx.enqueue_function[_zero_output_kernel[Y.dtype]](
+            Y,
+            M,
+            N,
+            grid_dim=(zero_grid_x, zero_grid_y),
+            block_dim=(ZERO_BLOCK_COLS, ZERO_BLOCK_ROWS),
+        )
+    var b_tma_tile = create_tma_tile[
+        TILE_DTYPE,
+        2,
+        ACT_TILE_SHAPE,
+        is_k_major=True,
+        swizzle_mode = TensorMapSwizzle.SWIZZLE_128B,
+        __tile_layout=ACT_TILE_LAYOUT,
+        __desc_layout=ACT_TMA_DESC_LAYOUT,
+    ](ctx, B)
     ctx.enqueue_function[
         _mxfp4_tensor_core_kernel[
             Q.dtype,
@@ -864,7 +998,9 @@ fn _mxfp4_qmatmul_tensor_core(
         N,
         K,
         config.stages,
-        grid_dim=(grid_x, grid_y),
+        split_k,
+        b_tma_tile,
+        grid_dim=(grid_x, grid_y, split_k),
         block_dim=(WARP_SIZE * 4),
     )
 
@@ -883,6 +1019,13 @@ fn _mxfp4_tensor_core_kernel[
     N: Int,
     K: Int,
     pipeline_stages: Int,
+    split_k: Int,
+    b_tma_tile: TMATensorTile[
+        TILE_DTYPE,
+        ACT_TILE_LAYOUT,
+        ACT_TMA_DESC_LAYOUT,
+        True,
+    ],
 ) raises:
     alias NUM_M_MMAS = TC_BLOCK_M // TC_WGMMA_M
     alias NUM_N_MMAS = TC_BLOCK_N // TC_WGMMA_N
@@ -899,8 +1042,11 @@ fn _mxfp4_tensor_core_kernel[
 
     var row_tile = Int(block_idx.y)
     var col_tile = Int(block_idx.x)
+    var split_tile_idx = Int(block_idx.z)
     var row_offset = row_tile * TC_BLOCK_M
     var col_offset = col_tile * TC_BLOCK_N
+    var split_count = max_int(1, split_k)
+    var requires_split_accum = split_count > 1
 
     var a_tile0 = LayoutTensor[
         TILE_DTYPE,
@@ -957,14 +1103,38 @@ fn _mxfp4_tensor_core_kernel[
         alignment=128,
     ].stack_allocation()
 
+    var tma_barriers = stack_allocation[
+        2,
+        SharedMemBarrier,
+        address_space = AddressSpace.SHARED,
+        alignment=8,
+    ]()
+    if thread_idx.x == 0:
+        tma_barriers[0].init()
+        tma_barriers[1].init()
+    barrier()
+    var tma_phase0: UInt32 = 0
+    var tma_phase1: UInt32 = 0
+
     fn fill_tiles(buffer_idx: Int, tile_index: Int):
         var k_offset = tile_index * TC_BLOCK_K
+        var a_tile_ref = a_tile0 if buffer_idx == 0 else a_tile1
+        var b_tile_ref = b_tile0 if buffer_idx == 0 else b_tile1
+        _fill_weight_tile(Q, E, a_tile_ref, row_offset, k_offset, M, K)
+        if thread_idx.x == 0:
+            tma_barriers[buffer_idx].expect_bytes(ACT_TILE_BYTES)
+            b_tma_tile.async_copy(
+                b_tile_ref,
+                tma_barriers[buffer_idx],
+                (UInt64(k_offset), UInt64(col_offset)),
+            )
+        barrier()
         if buffer_idx == 0:
-            _fill_weight_tile(Q, E, a_tile0, row_offset, k_offset, M, K)
-            _fill_activation_tile(B, b_tile0, col_offset, k_offset, N, K)
+            tma_barriers[0].wait(tma_phase0)
+            tma_phase0 ^= 1
         else:
-            _fill_weight_tile(Q, E, a_tile1, row_offset, k_offset, M, K)
-            _fill_activation_tile(B, b_tile1, col_offset, k_offset, N, K)
+            tma_barriers[1].wait(tma_phase1)
+            tma_phase1 ^= 1
         barrier()
 
     var total_k_tiles = ceil_div(K, TC_BLOCK_K)
@@ -972,17 +1142,23 @@ fn _mxfp4_tensor_core_kernel[
         return
     var stage_budget = pipeline_stages if pipeline_stages > 0 else 2
     var pipeline_limit = max_int(1, min_int(stage_budget, 2))
-    var prefetched = min_int(total_k_tiles, pipeline_limit)
+    var tiles_per_split = ceil_div(total_k_tiles, split_count)
+    var tile_start = split_tile_idx * tiles_per_split
+    var tile_end = min_int(total_k_tiles, tile_start + tiles_per_split)
+    if tile_start >= tile_end:
+        return
+    var split_tile_count = tile_end - tile_start
+    var prefetched = min_int(split_tile_count, pipeline_limit)
 
-    var next_tile_to_fill = 0
-    while next_tile_to_fill < prefetched:
-        fill_tiles(next_tile_to_fill % 2, next_tile_to_fill)
+    var next_tile_to_fill = tile_start
+    while next_tile_to_fill < tile_start + prefetched:
+        fill_tiles((next_tile_to_fill - tile_start) % 2, next_tile_to_fill)
         next_tile_to_fill += 1
 
     var processed_tiles = 0
-    var next_tile = prefetched
-    while processed_tiles < total_k_tiles:
-        var buffer_idx = processed_tiles % 2
+    var current_tile = tile_start
+    while processed_tiles < split_tile_count:
+        var buffer_idx = (current_tile - tile_start) % 2
         var a_tile_ref = a_tile0 if buffer_idx == 0 else a_tile1
         var b_tile_ref = b_tile0 if buffer_idx == 0 else b_tile1
 
@@ -995,14 +1171,27 @@ fn _mxfp4_tensor_core_kernel[
 
         barrier()
         processed_tiles += 1
+        current_tile += 1
 
-        if next_tile < total_k_tiles:
-            fill_tiles(buffer_idx, next_tile)
-            next_tile += 1
+        if next_tile_to_fill < tile_end:
+            fill_tiles((next_tile_to_fill - tile_start) % 2, next_tile_to_fill)
+            next_tile_to_fill += 1
 
     _store_accum_to_shared(c_accum, c_shared)
     barrier()
-    _store_shared_tile_to_output[out_dtype](c_shared, Y, row_offset, col_offset)
+    if requires_split_accum:
+
+        @parameter
+        if out_dtype == DType.float32:
+            _atomic_add_shared_tile_to_output(
+                c_shared, Y, row_offset, col_offset
+            )
+        else:
+            raise Error("mxfp4_qmatmul: split-k writes require float32 output")
+    else:
+        _store_shared_tile_to_output[out_dtype](
+            c_shared, Y, row_offset, col_offset
+        )
 
 
 # GPU tiled: BMxBN block of Y, tile B into shared, dequant Q on the fly.
@@ -1139,17 +1328,6 @@ fn _mxfp4_grouped_matmul_kernel[
                     var v0 = pair[0]
                     var v1 = pair[1]
                     acc += v0 * x0 + v1 * x1
-            if token_tile == 0 and out_tile == 0 and block_idx.z == 0:
-                print(
-                    "mxfp4_tile debug tok=",
-                    token_idx,
-                    "out=",
-                    out_idx,
-                    "packed_width=",
-                    packed_width,
-                    "num_blocks=",
-                    num_blocks,
-                )
             Y[token_idx, out_idx] = acc.cast[out_dtype]()
             out_idx += Int(block_dim.y)
         token_idx += Int(block_dim.x)

@@ -82,15 +82,11 @@ def test_moe_grouped_matmul_matches_reference() -> None:
 
     moe = GptOssMoE(config)
 
-    gate_q = np.zeros(
-        (num_experts, 2 * moe_dim, hidden_dim // 2), dtype=np.uint8
-    )
+    gate_q = np.zeros((num_experts, 2 * moe_dim, hidden_dim // 2), dtype=np.uint8)
     gate_e = np.zeros(
         (num_experts, 2 * moe_dim, hidden_dim // QK_MXFP4), dtype=np.uint8
     )
-    gate_up_weight = np.zeros(
-        (num_experts, 2 * moe_dim, hidden_dim), dtype=np.float32
-    )
+    gate_up_weight = np.zeros((num_experts, 2 * moe_dim, hidden_dim), dtype=np.float32)
     for expert in range(num_experts):
         raw = rng.standard_normal((2 * moe_dim, hidden_dim)).astype(np.float32)
         q, e = MXFP4Reference.quantize(raw)
@@ -106,9 +102,7 @@ def test_moe_grouped_matmul_matches_reference() -> None:
         "experts.gate_up_proj_bias": np.zeros(
             (num_experts, 2 * moe_dim), dtype=np.float32
         ),
-        "experts.down_proj_bias": np.zeros(
-            (num_experts, hidden_dim), dtype=np.float32
-        ),
+        "experts.down_proj_bias": np.zeros((num_experts, hidden_dim), dtype=np.float32),
         "experts.gate_up_proj.weight.q": gate_q,
         "experts.gate_up_proj.weight.e": gate_e,
         "experts.down_proj.weight.q": np.zeros(
@@ -190,9 +184,9 @@ def test_moe_without_mxfp4_weights_stays_disabled() -> None:
         "experts.gate_up_proj_bias": rng.standard_normal(
             (num_experts, 2 * moe_dim)
         ).astype(np.float32),
-        "experts.down_proj_bias": rng.standard_normal(
-            (num_experts, hidden_dim)
-        ).astype(np.float32),
+        "experts.down_proj_bias": rng.standard_normal((num_experts, hidden_dim)).astype(
+            np.float32
+        ),
     }
 
     moe.load_state_dict(state_dict, strict=False)
