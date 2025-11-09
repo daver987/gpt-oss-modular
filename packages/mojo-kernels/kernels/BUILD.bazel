@@ -1,0 +1,10 @@
+load("//bazel:mojo_pkg.bzl", "mojo_package")
+
+package(default_visibility = ["//visibility:public"])
+
+mojo_package(
+    name = "mxfp4_kernels_pkg",
+    srcs = ["__init__.mojo", "mxfp4_kernels.mojo"],
+    package_dir = "kernels",
+    out = "mxfp4_kernels.mojopkg",
+)

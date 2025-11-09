@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "max-gpt-oss-mxfp4"
 version = "0.1.0"
@@ -21,7 +25,12 @@ dependencies = [
 index-url = "https://pypi.org/simple"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["apps/responses-api/src", "packages"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = [
+  "tests",
+  "apps/responses-api/__tests__",
+  "packages/gpt_oss_max/__tests__",
+  "packages/mojo-kernels/__tests__",
+]

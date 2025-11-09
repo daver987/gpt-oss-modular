@@ -12,6 +12,7 @@ build/
 *.manifest
 *.spec
 *.log
+.pixi
 
 # Mojo
 *.mojo_cache/
@@ -57,3 +58,5 @@ htmlcov/
 # Bazel
 bazel-*
 MODULE.bazel.lock
+
+.env
