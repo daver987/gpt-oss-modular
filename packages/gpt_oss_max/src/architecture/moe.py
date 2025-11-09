@@ -10,7 +10,7 @@ from max.nn.kernels import grouped_matmul_ragged, moe_create_indices
 from max.nn.layer import Shardable
 from max.pipelines.architectures.gpt_oss.layers.moe import GptOssMoE as BaseGptOssMoE
 
-from gpt_oss_max.mxfp4_linear import MXFP4Linear
+from packages.gpt_oss_max.mxfp4_linear import MXFP4Linear
 
 QK_MXFP4 = 32
 
@@ -133,9 +133,7 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
             axis=0,
         )
 
-        expert_assignments = ops.gather(
-            router_idx_i32, token_expert_order, axis=0
-        )
+        expert_assignments = ops.gather(router_idx_i32, token_expert_order, axis=0)
         expert_assignments_i32 = expert_assignments
 
         use_mxfp4 = self._has_mxfp4_weights()
@@ -219,8 +217,6 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
         if len(devices) != 1:
             raise ValueError("MXFP4 MoE sharding only supports a single device.")
         return [self]
-
-
 
 
 __all__ = ["GptOssMoE"]
