@@ -46,7 +46,7 @@ Run **OpenAI gpt-oss** on **Modular MAX** with **custom MXFP4 kernels** (Mojo) f
 
 ### Workspace layout
 
-This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) now happens inside `gptoss-120-server/`. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
+This repository lives alongside the upstream `gpt-oss/` and `modular/` checkouts for reference, but all active development (code, tests, ExecPlans) happens directly inside this `gpt-oss-modular/` tree. The planning documents sit in `.agents/` within this directory so you never need to leave the repo to follow the current ExecPlan. If tooling ever drops caches in the parent workspace (for example `../src` or `.pytest_cache`), run `pixi run cleanup-workspace` or `make workspace-clean` to remove them safely.
 
 ### Tooling
 
@@ -144,10 +144,10 @@ Watch for `response.output_item.added` and `response.code_interpreter_call.*` ev
 
 ### MXFP4 repro harness
 
-Use `scripts/mxfp4_gpu_repro.py` to capture deterministic MXFP4 grouped-matmul runs for debugging. The harness seeds synthetic weights/assignments, runs the MAX graph on the selected device, and can diff GPU vs CPU outputs while saving logs.
+Use `tools/mxfp4_gpu_repro.py` to capture deterministic MXFP4 grouped-matmul runs for debugging. The harness seeds synthetic weights/assignments, runs the MAX graph on the selected device, and can diff GPU vs CPU outputs while saving logs.
 
 ```
-pixi run -- python scripts/mxfp4_gpu_repro.py \
+pixi run -- python tools/mxfp4_gpu_repro.py \
   --device gpu \
   --compare \
   --kernels kernels \
@@ -169,11 +169,11 @@ pixi run build-kernels
 The helper script shells out to Bazel with `PIXICMD="pixi run --"` so Mojo/MAX env vars are available. If you prefer to run Bazel manually, either set `PIXICMD` yourself or point at a specific Mojo binary:
 
 ```
-PIXICMD="pixi run --" bazel build //kernels:mxfp4_kernels_pkg
-bazel build --action_env=MOJO_BIN=/absolute/path/to/mojo //kernels:mxfp4_kernels_pkg
+PIXICMD="pixi run --" bazel build //packages/mojo-kernels/kernels:mxfp4_kernels_pkg
+bazel build --action_env=MOJO_BIN=/absolute/path/to/mojo //packages/mojo-kernels/kernels:mxfp4_kernels_pkg
 ```
 
-The script copies the result into `kernels/dist/mxfp4_kernels.mojopkg` alongside a JSON manifest. Point `GPTOSS_MXFP4_KERNELS` at `$(pwd)/kernels/dist` (or the absolute path to that directory) when launching MAX.
+The script copies the result into `packages/mojo-kernels/kernels/dist/mxfp4_kernels.mojopkg` alongside a JSON manifest. Point `GPTOSS_MXFP4_KERNELS` at `$(pwd)/packages/mojo-kernels/kernels/dist` (or the absolute path to that directory) when launching MAX.
 
 ### Notes
 
@@ -188,12 +188,12 @@ MXFP4 toggles: the loader enables MXFP4 automatically when `.weight.q/.weight.e`
 - `MXFP4_MODE=disable` — use BF16 weights (Makefile helper; sets the env var above).
 - `MXFP4_MODE=force` — require MXFP4 shards.
 - `GPTOSS_MAX_DISABLE_MXFP4=1` / `GPTOSS_MAX_FORCE_MXFP4=1` — direct env toggles if you are invoking MAX without the Makefile.
-- `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `kernels/` folder if you run outside the repo tree.
+- `GPTOSS_MXFP4_KERNELS` — optional override pointing at the compiled `packages/mojo-kernels/kernels/dist` folder if you run outside the repo tree.
 - If your MAX SDK exposes `--encoding mxfp4`, pass it to `max serve` to request the quantized graph explicitly; otherwise rely on the env toggles above.
 
 Responses server knobs:
 
-- `RESPONSES_BACKEND` (`max` or `stub`) controls whether requests are proxied to MAX or handled locally. The CLI flag `--backend` on `server/responses_app.py` mirrors this.
+- `RESPONSES_BACKEND` (`max` or `stub`) controls whether requests are proxied to MAX or handled locally. The CLI flag `--backend` on `apps/responses-api/src/responses_api/main.py` mirrors this.
 - `RESPONSES_STUB_TEXT` provides deterministic text for stub mode.
 - `ENABLE_BROWSER_TOOL` / `ENABLE_CODE_INTERPRETER` (or the CLI flags `--browser-tool {on,off}` and `--code-interpreter {on,off}`) toggle tool availability in Harmony messages.
 - `REQUEST_TIMEOUT` and `STREAM_CHUNK_SIZE` map to `--request-timeout` / `--stream-chunk-size` for long-running or high-frequency streams.
@@ -205,7 +205,7 @@ Examples:
 make responses-shim RESPONSES_BACKEND=stub RESPONSES_STUB_TEXT="MXFP4 stub"
 
 # Run directly with custom knobs
-python server/responses_app.py \
+python apps/responses-api/src/responses_api/main.py \
   --backend max \
   --upstream http://127.0.0.1:8000 \
   --browser-tool on \

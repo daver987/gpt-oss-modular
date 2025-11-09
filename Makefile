@@ -9,7 +9,7 @@ endif
 
 PYTHON := python -u
 
-export PYTHONPATH := $(PWD)/src:$(PYTHONPATH)
+export PYTHONPATH := $(PWD)/packages:$(PWD)/apps/responses-api/src:$(PYTHONPATH)
 
 MODEL ?= openai/gpt-oss-20b
 DEVICES ?= gpu:0
@@ -47,14 +47,14 @@ endif
 
 max-serve:
 	@echo "Starting MAX for $(MODEL) on $(DEVICES)"
-	$(PYTHON) scripts/prepare_model.py --model $(MODEL) --cache-dir $(MODEL_CACHE) $(PREP_REVISION) $(PREP_DUMMY)
+	$(PYTHON) tools/prepare_model.py --model $(MODEL) --cache-dir $(MODEL_CACHE) $(PREP_REVISION) $(PREP_DUMMY)
 	@MXFP4_ENV=""; \
 	if [ "$(MXFP4_MODE)" = "force" ]; then \
 		MXFP4_ENV="GPTOSS_MAX_FORCE_MXFP4=1"; \
 	elif [ "$(MXFP4_MODE)" = "disable" ]; then \
 		MXFP4_ENV="GPTOSS_MAX_DISABLE_MXFP4=1"; \
 	fi; \
-	# --custom-architectures picks up src/gpt_oss_max/architecture (ARCHITECTURES list)
+	# --custom-architectures picks up packages/gpt_oss_max/src/architecture (ARCHITECTURES list)
 	# --trust-remote-code is harmless for openai/gpt-oss-* (and often required by HF repos)
 	env $$MXFP4_ENV \
 	max serve \
@@ -65,7 +65,7 @@ max-serve:
 	  --port $(PORT)
 
 responses-shim:
-	$(PYTHON) server/responses_app.py \
+	$(PYTHON) apps/responses-api/src/responses_api/main.py \
 	  --upstream http://127.0.0.1:$(PORT) \
 	  --port $(RESPONSES_PORT) \
 	  --backend $(RESPONSES_BACKEND) \
@@ -79,4 +79,4 @@ clean:
 	find . -name "__pycache__" -type d -exec rm -rf {} +
 
 workspace-clean:
-	$(PYTHON) scripts/cleanup_workspace.py
+	$(PYTHON) tools/cleanup_workspace.py
