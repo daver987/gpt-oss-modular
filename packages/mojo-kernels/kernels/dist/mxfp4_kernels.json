@@ -1,0 +1,6 @@
+{
+  "artifact": "/Users/m1mbp/tools/gpt-oss-modular-max/gptoss-120-server/kernels/dist/mxfp4_kernels.mojopkg",
+  "source": "/private/var/tmp/_bazel_m1mbp/12fbe9d8bd6d885c3e2f3de9bcd80566/execroot/_main/bazel-out/darwin_arm64-fastbuild/bin/kernels/mxfp4_kernels.mojopkg",
+  "git_commit": "52b567084b0200a9c33f0983e8591ffb9cf5f63a",
+  "timestamp": "2025-11-08T19:10:17.337346+00:00"
+}
