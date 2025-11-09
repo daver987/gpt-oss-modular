@@ -94,9 +94,9 @@ class ResponseOutputTextDone(ResponseEvent):
 
 
 class ResponseCodeInterpreterCallCodeDelta(ResponseEvent):
-    type: Literal["response.code_interpreter_call_code.delta"] = (
+    type: Literal[
         "response.code_interpreter_call_code.delta"
-    )
+    ] = "response.code_interpreter_call_code.delta"
     output_index: int = 0
     item_id: str
     delta: str = ""
@@ -106,9 +106,9 @@ class ResponseCodeInterpreterCallCodeDelta(ResponseEvent):
 
 
 class ResponseCodeInterpreterCallCodeDone(ResponseEvent):
-    type: Literal["response.code_interpreter_call_code.done"] = (
+    type: Literal[
         "response.code_interpreter_call_code.done"
-    )
+    ] = "response.code_interpreter_call_code.done"
     output_index: int = 0
     item_id: str
     code: str = ""

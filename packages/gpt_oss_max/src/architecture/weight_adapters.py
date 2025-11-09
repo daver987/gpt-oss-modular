@@ -49,7 +49,8 @@ def _convert_blocks_to_qe(
     scales_np = np.asarray(scales, dtype=np.uint8)
     if blocks_np.shape[-1] != 16:
         raise ValueError(
-            f"Expected MXFP4 blocks to have trailing dimension 16, got {blocks_np.shape}."
+            "Expected MXFP4 blocks to have trailing dimension 16, got"
+            f" {blocks_np.shape}."
         )
     prefix = blocks_np.shape[:-2]
     group = blocks_np.shape[-2]
@@ -93,7 +94,8 @@ def convert_safetensor_state_dict(
     for base, tensors in pending_mxfp4.items():
         if "blocks" not in tensors or "scales" not in tensors:
             raise ValueError(
-                f"Incomplete MXFP4 tensor for '{base}': found {list(tensors.keys())}"
+                f"Incomplete MXFP4 tensor for '{base}': found"
+                f" {list(tensors.keys())}"
             )
         q, e = _convert_blocks_to_qe(tensors["blocks"], tensors["scales"])
         new_state[f"{base}.q"] = WeightData.from_numpy(

@@ -10,17 +10,24 @@ from responses_api.clients.max_client import MaxClient
 
 
 def _chunk_text(text: str, size: int) -> list[str]:
-    return [text[i : i + size] for i in range(0, len(text), size) if text[i : i + size]]
+    return [
+        text[i : i + size]
+        for i in range(0, len(text), size)
+        if text[i : i + size]
+    ]
 
 
 class Backend(Protocol):
-    async def complete(self, payload: Dict[str, Any]) -> Dict[str, Any]: ...
+    async def complete(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        ...
 
     async def stream(
         self, payload: Dict[str, Any]
-    ) -> AsyncIterator[Dict[str, Any]]: ...
+    ) -> AsyncIterator[Dict[str, Any]]:
+        ...
 
-    async def aclose(self) -> None: ...
+    async def aclose(self) -> None:
+        ...
 
 
 class MaxBackend:
@@ -30,7 +37,9 @@ class MaxBackend:
     async def complete(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         return await self._client.create_chat_completion(payload, stream=False)
 
-    async def stream(self, payload: Dict[str, Any]) -> AsyncIterator[Dict[str, Any]]:
+    async def stream(
+        self, payload: Dict[str, Any]
+    ) -> AsyncIterator[Dict[str, Any]]:
         async with self._client.stream_chat_completion(payload) as response:
             async for line in response.aiter_lines():
                 if not line:
@@ -77,7 +86,9 @@ class StubBackend:
             "usage": usage,
         }
 
-    async def stream(self, payload: Dict[str, Any]) -> AsyncIterator[Dict[str, Any]]:
+    async def stream(
+        self, payload: Dict[str, Any]
+    ) -> AsyncIterator[Dict[str, Any]]:
         for chunk in _chunk_text(self._text, self._chunk_size):
             yield {
                 "choices": [

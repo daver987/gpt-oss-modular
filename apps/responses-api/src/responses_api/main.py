@@ -66,7 +66,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--browser-tool",
         choices=("on", "off"),
         default=_default_bool_env("ENABLE_BROWSER_TOOL", default=True),
-        help="Enable or disable the browser tool (default mirrors ENABLE_BROWSER_TOOL).",
+        help=(
+            "Enable or disable the browser tool (default mirrors"
+            " ENABLE_BROWSER_TOOL)."
+        ),
     )
     parser.add_argument(
         "--code-interpreter",
@@ -83,7 +86,9 @@ def _apply_args(args: argparse.Namespace) -> None:
     os.environ["RESPONSES_STUB_TEXT"] = args.stub_text
     os.environ["REQUEST_TIMEOUT"] = str(args.request_timeout)
     os.environ["STREAM_CHUNK_SIZE"] = str(args.stream_chunk_size)
-    os.environ["ENABLE_BROWSER_TOOL"] = "1" if args.browser_tool == "on" else "0"
+    os.environ["ENABLE_BROWSER_TOOL"] = (
+        "1" if args.browser_tool == "on" else "0"
+    )
     os.environ["ENABLE_CODE_INTERPRETER"] = (
         "1" if args.code_interpreter == "on" else "0"
     )

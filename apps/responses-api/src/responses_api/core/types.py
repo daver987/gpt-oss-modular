@@ -48,7 +48,9 @@ class Item(BaseModel):
     type: Optional[Literal["message"]] = "message"
     role: Literal["user", "assistant", "system", "tool"]
     content: Union[list[TextContentItem], str]
-    status: Union[Literal["in_progress", "completed", "incomplete"], None] = None
+    status: Union[
+        Literal["in_progress", "completed", "incomplete"], None
+    ] = None
 
 
 class FunctionCallItem(BaseModel):
@@ -86,7 +88,9 @@ class WebSearchCallItem(BaseModel):
     type: Literal["web_search_call"]
     id: str = "ws_1234"
     status: Literal["in_progress", "completed", "incomplete"] = "completed"
-    action: Union[WebSearchActionSearch, WebSearchActionOpenPage, WebSearchActionFind]
+    action: Union[
+        WebSearchActionSearch, WebSearchActionOpenPage, WebSearchActionFind
+    ]
 
 
 class CodeInterpreterOutputLogs(BaseModel):
@@ -172,7 +176,11 @@ class ResponsesRequest(BaseModel):
     stream: Optional[bool] = False
     tools: Optional[
         list[
-            Union[FunctionToolDefinition, BrowserToolConfig, CodeInterpreterToolConfig]
+            Union[
+                FunctionToolDefinition,
+                BrowserToolConfig,
+                CodeInterpreterToolConfig,
+            ]
         ]
     ] = []
     reasoning: Optional[ReasoningConfig] = ReasoningConfig()
@@ -199,7 +207,9 @@ class ResponseObject(BaseModel):
     ]
     created_at: int
     usage: Optional[Usage] = None
-    status: Literal["completed", "failed", "incomplete", "in_progress"] = "in_progress"
+    status: Literal[
+        "completed", "failed", "incomplete", "in_progress"
+    ] = "in_progress"
     background: None = None
     error: Optional[Error] = None
     incomplete_details: Optional[IncompleteDetails] = None

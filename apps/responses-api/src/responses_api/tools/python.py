@@ -26,7 +26,9 @@ class PythonTool:
         stream = io.StringIO()
         parsed = textwrap.dedent(code)
         local_vars: Dict[str, Any] = {}
-        with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+        with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(
+            stream
+        ):
             exec(parsed, self._globals, local_vars)
         output = stream.getvalue().strip()
         return PythonResult(code=parsed, logs=output)
@@ -39,5 +41,7 @@ class PythonTool:
             id=call_id,
             status="completed",
             code=result.code,
-            outputs=[CodeInterpreterOutputLogs(type="logs", logs=result.logs or "")],
+            outputs=[
+                CodeInterpreterOutputLogs(type="logs", logs=result.logs or "")
+            ],
         )

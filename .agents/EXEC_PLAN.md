@@ -117,10 +117,10 @@ Acceptance: `pixi run responses-shim` streams text + tool events for stub and MA
 
 Goal: prove GPT-OSS-20B/120B run on H100 without BF16 blow-up and automate the workflow.
 
-- Update `scripts/runpod_up.sh` to:
-  - Build kernels via Bazel (instead of uv) and export `GPTOSS_MXFP4_KERNELS`.
-  - Detect GPU model (PCIe vs SXM) and select tile/Split-K defaults accordingly.
-  - Run smoke tests (Harmony streaming with code interpreter + web search) and print metrics.
+- Replace the legacy RunPod bootstrap (old scripts have been removed) with a fresh helper that:
+  - Builds kernels via Bazel and exports `GPTOSS_MXFP4_KERNELS`.
+  - Detects GPU model (PCIe vs SXM) and selects tile/Split-K defaults accordingly.
+  - Runs smoke tests (Harmony streaming with code interpreter + web search) and prints metrics.
 - Add `scripts/runpod_report.py` to summarize Prometheus metrics, tokens/sec, and memory usage from the latest run.
 - Document manual validation in README:
 

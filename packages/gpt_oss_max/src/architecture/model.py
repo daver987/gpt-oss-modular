@@ -33,15 +33,16 @@ def _import_symbol(module: str, symbol: str) -> Any:
         imported_module = import_module(module)
     except ModuleNotFoundError as exc:  # pragma: no cover - dependency missing
         raise ModuleNotFoundError(
-            "Modular MAX Python package is required. "
-            "Install it (e.g. `pip install modular --index-url https://dl.modular.com/public/nightly/python/simple/`)."
+            "Modular MAX Python package is required. Install it (e.g. `pip"
+            " install modular --index-url"
+            " https://dl.modular.com/public/nightly/python/simple/`)."
         ) from exc
     try:
         return getattr(imported_module, symbol)
     except AttributeError as exc:  # pragma: no cover - version drift
         raise ImportError(
-            f"Module '{module}' does not export '{symbol}'. "
-            "Please update your Modular MAX installation to a compatible version."
+            f"Module '{module}' does not export '{symbol}'. Please update your"
+            " Modular MAX installation to a compatible version."
         ) from exc
 
 
@@ -55,7 +56,9 @@ GptOss = cast(
 )
 GptOssConfig = cast(
     "type[_GptOssConfig]",
-    _import_symbol("max.pipelines.architectures.gpt_oss.model_config", "GptOssConfig"),
+    _import_symbol(
+        "max.pipelines.architectures.gpt_oss.model_config", "GptOssConfig"
+    ),
 )
 
 MXFP4_DISABLE_ENV = "GPTOSS_MAX_DISABLE_MXFP4"
@@ -70,12 +73,15 @@ def _resolve_kernels_dir() -> Path | None:
     if override:
         candidate = Path(override).expanduser()
     else:
-        candidate = Path(__file__).resolve().parents[4] / DEFAULT_KERNELS_SUBPATH
+        candidate = (
+            Path(__file__).resolve().parents[4] / DEFAULT_KERNELS_SUBPATH
+        )
     return candidate if candidate.exists() else None
 
 
 def _ensure_mojo_package_path() -> None:
-    """Ensure the Mojo standard library path is discoverable when compiling kernels."""
+    """Ensure the Mojo standard library path is discoverable when compiling kernels.
+    """
 
     if os.environ.get(MOJO_LIB_ENV):
         return
@@ -97,21 +103,23 @@ def should_enable_mxfp4(state_dict: dict[str, object]) -> bool:
     if force:
         if not has_quant:
             raise ValueError(
-                "GPTOSS_MAX_FORCE_MXFP4 is set but the state dict does not contain MXFP4 weights"
+                "GPTOSS_MAX_FORCE_MXFP4 is set but the state dict does not"
+                " contain MXFP4 weights"
             )
         if kernels_dir is None:
             raise RuntimeError(
-                "GPTOSS_MAX_FORCE_MXFP4 is set but no MXFP4 kernel directory is available. "
-                "Set GPTOSS_MXFP4_KERNELS to point at the compiled kernels."
+                "GPTOSS_MAX_FORCE_MXFP4 is set but no MXFP4 kernel directory is"
+                " available. Set GPTOSS_MXFP4_KERNELS to point at the compiled"
+                " kernels."
             )
         return True
     if disable:
         return False
     if has_quant and kernels_dir is None:
         raise RuntimeError(
-            "MXFP4 weights detected but the custom kernel directory was not found. "
-            f"Set {MXFP4_KERNELS_ENV} or run from the repository root so "
-            f"'{DEFAULT_KERNELS_SUBPATH}' is available."
+            "MXFP4 weights detected but the custom kernel directory was not"
+            f" found. Set {MXFP4_KERNELS_ENV} or run from the repository root"
+            f" so '{DEFAULT_KERNELS_SUBPATH}' is available."
         )
     return has_quant
 
@@ -140,7 +148,9 @@ class GptOssModel(_GptOssModel):
         return_n_logits_type = TensorType(
             DType.int64, shape=["return_n_logits"], device=DeviceRef.CPU()
         )
-        signals = Signals(devices=(DeviceRef(d.label, d.id) for d in self.devices))
+        signals = Signals(
+            devices=(DeviceRef(d.label, d.id) for d in self.devices)
+        )
 
         huggingface_config = self.huggingface_config
         if self.adapter:
@@ -150,7 +160,9 @@ class GptOssModel(_GptOssModel):
                 pipeline_config=self.pipeline_config,
             )
         else:
-            state_dict = {key: value.data() for key, value in self.weights.items()}
+            state_dict = {
+                key: value.data() for key, value in self.weights.items()
+            }
 
         has_mxfp4_weights = should_enable_mxfp4(state_dict)
 
@@ -175,7 +187,9 @@ class GptOssModel(_GptOssModel):
             else:
                 moe_layer.disable_mxfp4()
             if hasattr(block, "mlp_shards"):
-                devices = getattr(block, "devices", getattr(nn_model, "devices", None))
+                devices = getattr(
+                    block, "devices", getattr(nn_model, "devices", None)
+                )
                 if devices:
                     block.mlp_shards = moe_layer.shard(devices)  # type: ignore[attr-defined]
 
@@ -188,10 +202,14 @@ class GptOssModel(_GptOssModel):
         )
         self.state_dict = nn_model.state_dict(auto_initialize=False)
 
-        signals = Signals(devices=(DeviceRef(d.label, d.id) for d in self.devices))
+        signals = Signals(
+            devices=(DeviceRef(d.label, d.id) for d in self.devices)
+        )
 
         kv_inputs = self.kv_manager.input_symbols()
-        flattened_kv_types = [kv_type for sublist in kv_inputs for kv_type in sublist]
+        flattened_kv_types = [
+            kv_type for sublist in kv_inputs for kv_type in sublist
+        ]
 
         kernels_dir = _resolve_kernels_dir()
         graph_kwargs = {}
@@ -212,10 +230,14 @@ class GptOssModel(_GptOssModel):
         ) as graph:
             tokens, return_n_logits, *variadic_args = graph.inputs
 
-            input_row_offsets = [v.tensor for v in variadic_args[: len(self.devices)]]
+            input_row_offsets = [
+                v.tensor for v in variadic_args[: len(self.devices)]
+            ]
             variadic_args = variadic_args[len(self.devices) :]
 
-            signal_buffers = [v.buffer for v in variadic_args[: len(self.devices)]]
+            signal_buffers = [
+                v.buffer for v in variadic_args[: len(self.devices)]
+            ]
             variadic_args = variadic_args[len(self.devices) :]
 
             kv_cache = self._unflatten_kv_inputs(variadic_args)

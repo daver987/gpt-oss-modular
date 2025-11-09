@@ -15,6 +15,7 @@ from max.engine import InferenceSession
 from max.graph import DeviceRef, Graph, TensorType, ops
 
 from packages.gpt_oss_max.src.architecture.moe import GptOssMoE, QK_MXFP4
+from packages.gpt_oss_max.src.architecture.model import _ensure_mojo_package_path
 from packages.gpt_oss_max.testing import MXFP4Reference
 
 
@@ -124,6 +125,9 @@ def _run_once(
     moe.enable_mxfp4()
     moe.load_state_dict(scenario.state_dict, strict=False)
 
+    _ensure_mojo_package_path()
+
+    print(f"[{label}] building MXFP4 graph via {kernels_dir}")
     with Graph(
         f"mxfp4_grouped_{label}",
         input_types=[
@@ -133,7 +137,7 @@ def _run_once(
                 device_ref,
             )
         ],
-        custom_extensions=[str(kernels_dir)],
+        custom_extensions=[kernels_dir],
     ) as graph:
         (hidden_in,) = graph.inputs
         assignments_const = ops.constant(
@@ -141,6 +145,7 @@ def _run_once(
         ).tensor
         out = moe._gate_up_linear.grouped_matmul(hidden_in, assignments_const)
         graph.output(out)
+    print(f"[{label}] compiling graph complete, launching inference")
 
     session = InferenceSession(devices=[runtime_device])
     weights_registry = {
@@ -202,14 +207,30 @@ def main() -> None:
         seed=args.seed,
     )
 
-    kernels_dir = args.kernels
-    if not kernels_dir.exists():
-        raise FileNotFoundError(f"Kernel directory not found: {kernels_dir}")
+    kernels_path = args.kernels.resolve()
+    if not kernels_path.exists():
+        raise FileNotFoundError(f"Kernel path not found: {kernels_path}")
+    custom_extension = kernels_path
+    if kernels_path.is_dir():
+        packages = sorted(kernels_path.glob("*.mojopkg"))
+        if not packages:
+            raise FileNotFoundError(
+                f"No .mojopkg files found under {kernels_path}"
+            )
+        custom_extension = packages[0]
+        existing_stdlib = os.environ.get("MOJO_PACKAGE_LIBRARY_PATH", "")
+        if str(kernels_path) not in existing_stdlib.split(os.pathsep):
+            joined = (
+                f"{existing_stdlib}{os.pathsep}{kernels_path}"
+                if existing_stdlib
+                else str(kernels_path)
+            )
+            os.environ["MOJO_PACKAGE_LIBRARY_PATH"] = joined
 
     primary_output, primary_label = _run_once(
         scenario,
         args.device,
-        kernels_dir,
+        custom_extension,
         enable_compare_logging=args.compare,
     )
     print(f"Primary run ({primary_label}) complete. shape={primary_output.shape}")
@@ -221,7 +242,7 @@ def main() -> None:
             secondary_output, secondary_label = _run_once(
                 scenario,
                 secondary_device,
-                kernels_dir,
+                custom_extension,
                 enable_compare_logging=False,
             )
             diff = primary_output - secondary_output
@@ -255,14 +276,14 @@ def main() -> None:
                 "device": args.device,
                 "compare": args.compare,
                 "hidden_dim": args.hidden_dim,
-                "moe_dim": args.moe_dim,
-                "experts": args.experts,
-                "tokens": args.tokens,
-                "seed": args.seed,
-                "kernels": str(kernels_dir),
-            },
-            "diff": diff_stats,
-        }
+            "moe_dim": args.moe_dim,
+            "experts": args.experts,
+            "tokens": args.tokens,
+            "seed": args.seed,
+            "kernels": str(kernels_path),
+        },
+        "diff": diff_stats,
+    }
         _write_log(args.log, payload)
         print(f"Wrote log to {args.log}")
 
