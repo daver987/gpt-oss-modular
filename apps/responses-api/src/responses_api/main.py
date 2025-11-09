@@ -9,14 +9,13 @@ from pathlib import Path
 
 import uvicorn
 
-REPO_ROOT = Path(__file__).resolve().parents[4]
-APP_SRC_DIR = REPO_ROOT / "apps" / "responses-api" / "src"
-for path in (REPO_ROOT, APP_SRC_DIR):
-    if str(path) not in sys.path:
-        sys.path.insert(0, str(path))
+ROOT_DIR = Path(__file__).resolve().parents[1]
+SRC_DIR = ROOT_DIR / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
-from responses_api.config import _env_flag  # noqa: E402
-from responses_api.core.server import create_app  # noqa: E402
+from gpt_oss_max.responses import create_app  # noqa: E402
+from gpt_oss_max.responses.config import _env_flag  # noqa: E402
 
 
 def _default_bool_env(var: str, *, default: bool) -> str:
@@ -98,7 +97,7 @@ if __name__ == "__main__":
     _apply_args(parsed)
     app = create_app()  # rebuild with the latest environment overrides
     uvicorn.run(
-        "responses_api.main:app",
+        "server.responses_app:app",
         host="0.0.0.0",
         port=parsed.port,
         reload=False,

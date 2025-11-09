@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST
 
 from .backend import Backend, MaxBackend, StubBackend
-from responses_api.config import ResponsesConfig
+from .config import ResponsesConfig
 from .conversation import request_to_messages, tools_payload
 from .events import (
     ResponseCompletedEvent,
@@ -27,8 +27,8 @@ from .events import (
     ResponseOutputTextDelta,
     ResponseOutputTextDone,
 )
-from responses_api.tools.browser import SimpleBrowser
-from responses_api.tools.python import PythonResult, PythonTool
+from .tools.browser import SimpleBrowser
+from .tools.python import PythonResult, PythonTool
 from .metrics import (
     UsageInfo,
     latest_metrics,
@@ -152,7 +152,9 @@ class ResponseOrchestrator:
 
             if should_stream:
                 try:
-                    outcome = await self._stream_completion(payload, output_items, emit)
+                    outcome = await self._stream_completion(
+                        payload, output_items, emit
+                    )
                 except Exception:
                     record_backend_error(self.backend_label, "stream")
                     logger.exception(
