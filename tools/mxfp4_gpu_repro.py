@@ -1,17 +1,27 @@
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
+import signal
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import numpy as np
 
+faulthandler.enable()
+
 from max.driver import Accelerator, CPU, Tensor, accelerator_count
 from max.dtype import DType
-from max.engine import InferenceSession
+try:
+    from max.engine import GPUProfilingMode, InferenceSession, LogLevel
+except ImportError:  # pragma: no cover - older MAX builds
+    from max.engine import InferenceSession  # type: ignore
+
+    GPUProfilingMode = None  # type: ignore
+    LogLevel = None  # type: ignore
 from max.graph import DeviceRef, Graph, TensorType, ops
 
 from packages.gpt_oss_max.src.architecture.moe import GptOssMoE, QK_MXFP4
@@ -104,7 +114,7 @@ def _generate_scenario(
 def _run_once(
     scenario: Scenario,
     device_kind: str,
-    kernels_dir: Path,
+    kernels_pkg: Path,
     enable_compare_logging: bool,
 ) -> Tuple[np.ndarray, str]:
     if device_kind == "gpu":
@@ -127,7 +137,7 @@ def _run_once(
 
     _ensure_mojo_package_path()
 
-    print(f"[{label}] building MXFP4 graph via {kernels_dir}")
+    print(f"[{label}] building MXFP4 graph via {kernels_pkg}")
     with Graph(
         f"mxfp4_grouped_{label}",
         input_types=[
@@ -137,7 +147,7 @@ def _run_once(
                 device_ref,
             )
         ],
-        custom_extensions=[kernels_dir],
+        custom_extensions=[kernels_pkg],
     ) as graph:
         (hidden_in,) = graph.inputs
         assignments_const = ops.constant(
@@ -147,7 +157,20 @@ def _run_once(
         graph.output(out)
     print(f"[{label}] compiling graph complete, launching inference")
 
-    session = InferenceSession(devices=[runtime_device])
+    try:
+        session = InferenceSession(devices=[runtime_device], logging="op")
+    except TypeError:
+        session = InferenceSession(devices=[runtime_device])  # type: ignore[call-arg]
+    if LogLevel is not None:
+        try:
+            session.set_mojo_log_level(LogLevel.TRACE)
+        except AttributeError:
+            pass
+    if GPUProfilingMode is not None:
+        try:
+            session.gpu_profiling(GPUProfilingMode.DETAILED)
+        except AttributeError:
+            pass
     weights_registry = {
         "experts.gate_up_proj.weight.q": scenario.gate_q,
         "experts.gate_up_proj.weight.e": scenario.gate_e,

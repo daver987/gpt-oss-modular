@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import os
 from typing import Optional
 
+from max.dtype import DType
 from max.graph import DeviceRef, TensorType, TensorValue, Weight, ops
 
 
@@ -40,32 +41,40 @@ class MXFP4Linear:
         batch_dim = inputs.shape[1]
         force_cpu = self._force_cpu()
         orig_device = inputs.device
+        orig_dtype = inputs.dtype
+        input_tensor = inputs
+        if input_tensor.dtype != DType.float32:
+            input_tensor = ops.cast(input_tensor, DType.float32)
         target_device = DeviceRef.CPU() if force_cpu else orig_device
         out_type = TensorType(
-            dtype=inputs.dtype,
+            dtype=DType.float32,
             shape=[self.out_features, batch_dim],
             device=target_device,
         )
         if force_cpu:
             q_weight, e_weight = self._cpu_weights()
-            inputs = inputs.to(DeviceRef.CPU())
+            input_tensor = input_tensor.to(DeviceRef.CPU())
         else:
             q_weight = self.q_weight
             e_weight = self.e_weight
         result = ops.custom(
             name="modular_ops::mxfp4_qmatmul_f32_exq",
             device=target_device,
-            values=[q_weight, e_weight, inputs],
+            values=[q_weight, e_weight, input_tensor],
             out_types=[out_type],
         )[0].tensor
         if force_cpu:
             result = result.to(orig_device)
         if self.bias is not None:
             bias = TensorValue(self.bias)
+            if bias.dtype != DType.float32:
+                bias = ops.cast(bias, DType.float32)
             result = ops.add(
                 result,
                 ops.broadcast_to(bias, [self.out_features, batch_dim]),
             )
+        if orig_dtype != DType.float32:
+            result = ops.cast(result, orig_dtype)
         return result
 
     def grouped_matmul(

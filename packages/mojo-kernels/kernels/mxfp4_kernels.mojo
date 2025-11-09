@@ -31,6 +31,16 @@ alias BLOCK_QN: Int = 16
 alias BLOCK_QK: Int = 64
 alias TILE_DTYPE = DType.bfloat16
 
+alias DEFAULT_BLOCK_M: Int = env_get_int["GPTOSS_MXFP4_BLOCK_M", 128]()
+alias DEFAULT_BLOCK_N: Int = env_get_int["GPTOSS_MXFP4_BLOCK_N", 128]()
+alias DEFAULT_BLOCK_K: Int = env_get_int["GPTOSS_MXFP4_BLOCK_K", 64]()
+alias DEFAULT_SPLIT_K: Int = env_get_int["GPTOSS_MXFP4_SPLIT_K", 1]()
+alias DEFAULT_PIPELINE_STAGES: Int = env_get_int[
+    "GPTOSS_MXFP4_PIPELINE_STAGES", 2
+]()
+alias DEFAULT_DISABLE_WGMMA: Bool = env_get_bool[
+    "GPTOSS_MXFP4_DISABLE_WGMMA", False
+]()
 alias TC_BLOCK_M: Int = DEFAULT_BLOCK_M if DEFAULT_BLOCK_M > 0 else 128
 alias TC_BLOCK_N: Int = DEFAULT_BLOCK_N if DEFAULT_BLOCK_N > 0 else 128
 alias TC_BLOCK_K: Int = DEFAULT_BLOCK_K if DEFAULT_BLOCK_K > 0 else 64
@@ -45,17 +55,6 @@ alias ACT_TILE_LAYOUT = tile_layout_k_major[
     TILE_DTYPE, TC_BLOCK_N, TC_BLOCK_K
 ]()
 alias C_TILE_LAYOUT = Layout.row_major(TC_BLOCK_M, TC_BLOCK_N)
-
-alias DEFAULT_BLOCK_M: Int = env_get_int["GPTOSS_MXFP4_BLOCK_M", 128]()
-alias DEFAULT_BLOCK_N: Int = env_get_int["GPTOSS_MXFP4_BLOCK_N", 128]()
-alias DEFAULT_BLOCK_K: Int = env_get_int["GPTOSS_MXFP4_BLOCK_K", 64]()
-alias DEFAULT_SPLIT_K: Int = env_get_int["GPTOSS_MXFP4_SPLIT_K", 1]()
-alias DEFAULT_PIPELINE_STAGES: Int = env_get_int[
-    "GPTOSS_MXFP4_PIPELINE_STAGES", 2
-]()
-alias DEFAULT_DISABLE_WGMMA: Bool = env_get_bool[
-    "GPTOSS_MXFP4_DISABLE_WGMMA", False
-]()
 
 alias MXFP4_LUT = SIMD[DType.float32, 16,](
     0.0,
