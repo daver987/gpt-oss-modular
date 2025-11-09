@@ -4,7 +4,12 @@ import threading
 import time
 from typing import Optional
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Histogram,
+    generate_latest,
+)
 
 REGISTRY_LOCK = threading.Lock()
 _REGISTRY = CollectorRegistry()

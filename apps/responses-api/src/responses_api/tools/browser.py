@@ -32,7 +32,9 @@ class SimpleBrowser:
     def __init__(self, timeout: float = 15.0) -> None:
         self._timeout = timeout
 
-    async def search(self, query: str, max_results: int = 3) -> List[SearchResult]:
+    async def search(
+        self, query: str, max_results: int = 3
+    ) -> List[SearchResult]:
         params = {"q": query, "ia": "web"}
         async with httpx.AsyncClient(
             timeout=self._timeout, headers={"User-Agent": USER_AGENT}
@@ -41,13 +43,19 @@ class SimpleBrowser:
             response.raise_for_status()
         html_text = response.text
         pattern = re.compile(
-            r'<a rel="nofollow" class="result__a" href="(?P<link>[^"]+)">(?P<title>.*?)</a>.*?<a class="result__snippet">(?P<snippet>.*?)</a>',
+            (
+                r'<a rel="nofollow" class="result__a"'
+                r' href="(?P<link>[^"]+)">(?P<title>.*?)</a>.*?<a'
+                r' class="result__snippet">(?P<snippet>.*?)</a>'
+            ),
             re.DOTALL,
         )
         results: List[SearchResult] = []
         for match in pattern.finditer(html_text):
             title = html.unescape(re.sub(r"<.*?>", "", match.group("title")))
-            snippet = html.unescape(re.sub(r"<.*?>", "", match.group("snippet")))
+            snippet = html.unescape(
+                re.sub(r"<.*?>", "", match.group("snippet"))
+            )
             url = html.unescape(match.group("link"))
             results.append(SearchResult(title=title, url=url, snippet=snippet))
             if len(results) >= max_results:
@@ -58,7 +66,9 @@ class SimpleBrowser:
         results = await self.search(query)
         if results:
             top = results[0]
-            summary = [TextContentItem(type="text", text=f"{top.title}: {top.snippet}")]
+            summary = [
+                TextContentItem(type="text", text=f"{top.title}: {top.snippet}")
+            ]
         else:
             summary = [TextContentItem(type="text", text="No results found.")]
         return (

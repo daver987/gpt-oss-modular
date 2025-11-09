@@ -8,7 +8,9 @@ from max.graph import DeviceRef, TensorValue, Weight, ops
 from max.nn.clamp import clamp
 from max.nn.kernels import grouped_matmul_ragged, moe_create_indices
 from max.nn.layer import Shardable
-from max.pipelines.architectures.gpt_oss.layers.moe import GptOssMoE as BaseGptOssMoE
+from max.pipelines.architectures.gpt_oss.layers.moe import (
+    GptOssMoE as BaseGptOssMoE,
+)
 
 from packages.gpt_oss_max.mxfp4_linear import MXFP4Linear
 
@@ -31,7 +33,10 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
         self._mxfp4_weight_suffix: str = ""
 
     def enable_mxfp4(self) -> None:
-        for attr in ("_experts_gate_up_proj_weight", "_experts_down_proj_weight"):
+        for attr in (
+            "_experts_gate_up_proj_weight",
+            "_experts_down_proj_weight",
+        ):
             weight_obj = getattr(self, attr, None)
             if isinstance(weight_obj, Weight):
                 self._layer_weights.pop(weight_obj.name, None)
@@ -129,11 +134,15 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
 
         permutated_states = ops.gather(
             x,
-            ops.cast(token_expert_order // self.num_experts_per_token, DType.int32),
+            ops.cast(
+                token_expert_order // self.num_experts_per_token, DType.int32
+            ),
             axis=0,
         )
 
-        expert_assignments = ops.gather(router_idx_i32, token_expert_order, axis=0)
+        expert_assignments = ops.gather(
+            router_idx_i32, token_expert_order, axis=0
+        )
         expert_assignments_i32 = expert_assignments
 
         use_mxfp4 = self._has_mxfp4_weights()
@@ -192,13 +201,17 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
         )
         down_output = down_output + down_bias_per_token
 
-        down_output = ops.gather(down_output, restore_token_order, axis=0).reshape(
-            [seq_len, self.num_experts_per_token, -1]
-        )
+        down_output = ops.gather(
+            down_output, restore_token_order, axis=0
+        ).reshape([seq_len, self.num_experts_per_token, -1])
 
         if not self.apply_router_weight_first:
-            routed_expert_out = ops.unsqueeze(router_weight, axis=1) @ down_output
-            routed_expert_out = ops.squeeze(routed_expert_out, axis=1).cast(x.dtype)
+            routed_expert_out = (
+                ops.unsqueeze(router_weight, axis=1) @ down_output
+            )
+            routed_expert_out = ops.squeeze(routed_expert_out, axis=1).cast(
+                x.dtype
+            )
         else:
             routed_expert_out = down_output.transpose(1, 2)
             routed_expert_out = ops.squeeze(
@@ -215,7 +228,9 @@ class GptOssMoE(BaseGptOssMoE, Shardable):
             return super().shard(devices)  # type: ignore[return-value]
         devices = list(devices)
         if len(devices) != 1:
-            raise ValueError("MXFP4 MoE sharding only supports a single device.")
+            raise ValueError(
+                "MXFP4 MoE sharding only supports a single device."
+            )
         return [self]
 
 

@@ -7,7 +7,16 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import logging
-from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    AsyncGenerator,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -51,7 +60,11 @@ def _now() -> int:
 
 
 def _chunk_text(text: str, size: int) -> List[str]:
-    return [text[i : i + size] for i in range(0, len(text), size) if text[i : i + size]]
+    return [
+        text[i : i + size]
+        for i in range(0, len(text), size)
+        if text[i : i + size]
+    ]
 
 
 @dataclass
@@ -152,7 +165,9 @@ class ResponseOrchestrator:
 
             if should_stream:
                 try:
-                    outcome = await self._stream_completion(payload, output_items, emit)
+                    outcome = await self._stream_completion(
+                        payload, output_items, emit
+                    )
                 except Exception:
                     record_backend_error(self.backend_label, "stream")
                     logger.exception(
@@ -233,7 +248,9 @@ class ResponseOrchestrator:
 
             if tool_calls:
                 messages.append({"role": "assistant", "tool_calls": tool_calls})
-                await self._handle_tool_calls(tool_calls, messages, output_items, emit)
+                await self._handle_tool_calls(
+                    tool_calls, messages, output_items, emit
+                )
                 continue
 
             final_text = self._message_to_text(message.get("content"))
@@ -261,7 +278,9 @@ class ResponseOrchestrator:
                     "response_id": response_id,
                     "backend": self.backend_label,
                     "status": final_response.status,
-                    "prompt_tokens": getattr(final_response.usage, "input_tokens", 0),
+                    "prompt_tokens": getattr(
+                        final_response.usage, "input_tokens", 0
+                    ),
                     "completion_tokens": getattr(
                         final_response.usage, "output_tokens", 0
                     ),
@@ -298,7 +317,9 @@ class ResponseOrchestrator:
             return content
         if isinstance(content, Sequence):
             return "".join(
-                part.get("text", "") for part in content if isinstance(part, dict)
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict)
             )
         return ""
 
@@ -402,7 +423,9 @@ class ResponseOrchestrator:
                         assistant_item = Item(
                             id=f"item_{uuid.uuid4().hex}",
                             role="assistant",
-                            content=[TextContentItem(type="output_text", text="")],
+                            content=[
+                                TextContentItem(type="output_text", text="")
+                            ],
                             status="in_progress",
                         )
                         output_items.append(assistant_item)
@@ -446,7 +469,9 @@ class ResponseOrchestrator:
                     if "name" in func_delta:
                         state["function"]["name"] += func_delta["name"]
                     if "arguments" in func_delta:
-                        state["function"]["arguments"] += func_delta["arguments"]
+                        state["function"]["arguments"] += func_delta[
+                            "arguments"
+                        ]
 
         final_text = "".join(text_parts)
         if assistant_item is not None and assistant_index is not None:
@@ -567,8 +592,8 @@ class ResponseOrchestrator:
                 except json.JSONDecodeError:
                     arguments_dict = {}
                 query = arguments_dict.get("query", "")
-                browser_item, summary_parts = await self.browser_tool.to_response_item(
-                    call_id, query
+                browser_item, summary_parts = (
+                    await self.browser_tool.to_response_item(call_id, query)
                 )
                 output_items.append(browser_item)
                 emit(
@@ -590,7 +615,9 @@ class ResponseOrchestrator:
                         "role": "tool",
                         "tool_call_id": call_id,
                         "name": name,
-                        "content": "\n".join(part.text for part in summary_parts),
+                        "content": "\n".join(
+                            part.text for part in summary_parts
+                        ),
                     }
                 )
             else:
@@ -653,7 +680,9 @@ def create_app(
     else:
         backend_instance = backend
         backend_name = backend_label or cfg.backend
-    python_instance = python_tool if python_tool is not None else build_python_tool(cfg)
+    python_instance = (
+        python_tool if python_tool is not None else build_python_tool(cfg)
+    )
     browser_instance = (
         browser_tool if browser_tool is not None else build_browser_tool(cfg)
     )
@@ -706,7 +735,9 @@ def create_app(
                 finally:
                     task.cancel()
 
-            return StreamingResponse(event_generator(), media_type="text/event-stream")
+            return StreamingResponse(
+                event_generator(), media_type="text/event-stream"
+            )
 
         events: List[ResponseEvent] = []
 

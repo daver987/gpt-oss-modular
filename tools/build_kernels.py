@@ -21,6 +21,14 @@ METADATA = DIST_DIR / "mxfp4_kernels.json"
 def _run(cmd: list[str]) -> int:
     env = os.environ.copy()
     env.setdefault("PIXICMD", "pixi run --")
+    prefix = env.get("CONDA_PREFIX")
+    if prefix:
+        ld_paths = [f"{prefix}/lib"]
+        existing = env.get("LD_LIBRARY_PATH")
+        if existing:
+            ld_paths.append(existing)
+        env["LD_LIBRARY_PATH"] = ":".join(ld_paths)
+    env.setdefault("BAZEL_REPO_CONTENTS_CACHE", "/tmp/bazel_repo_cache")
     proc = subprocess.run(cmd, env=env, check=False)
     return proc.returncode
 
@@ -47,6 +55,7 @@ def main() -> None:
     except FileNotFoundError:
         pass
     shutil.copy2(artifact, DIST_ARTIFACT)
+    _copy_stdlib(DIST_DIR)
 
     metadata = {
         "artifact": str(DIST_ARTIFACT.resolve()),
@@ -61,6 +70,29 @@ def main() -> None:
         "Export GPTOSS_MXFP4_KERNELS=$(pwd)/packages/mojo-kernels/kernels/dist "
         "before launching MAX."
     )
+
+
+def _copy_stdlib(dist_dir: Path) -> None:
+    """Ship stdlib.mojopkg alongside the custom package for runtime imports."""
+
+    mojo_bin = os.environ.get("MOJO_BIN") or shutil.which("mojo")
+    if not mojo_bin:
+        print("Warning: mojo binary not found; stdlib.mojopkg not copied.")
+        return
+    stdlib_src = (
+        Path(mojo_bin).resolve().parents[1] / "lib" / "mojo" / "stdlib.mojopkg"
+    )
+    if not stdlib_src.exists():
+        print(
+            f"Warning: expected stdlib at {stdlib_src}, skipping stdlib copy.",
+            file=sys.stderr,
+        )
+        return
+    stdlib_dest = dist_dir / "stdlib.mojopkg"
+    try:
+        shutil.copy2(stdlib_src, stdlib_dest)
+    except OSError as exc:  # pragma: no cover - defensive
+        print(f"Warning: failed to copy stdlib.mojopkg: {exc}", file=sys.stderr)
 
 
 def _git_commit() -> str:

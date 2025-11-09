@@ -22,14 +22,18 @@ class ResponsesConfig:
     request_timeout: float = 300.0
     enable_browser_tool: bool = True
     enable_code_interpreter: bool = True
-    stub_text: str = "This is a stubbed response from the MXFP4 server stub backend."
+    stub_text: str = (
+        "This is a stubbed response from the MXFP4 server stub backend."
+    )
     stream_chunk_size: int = 80
 
     @classmethod
     def from_env(cls) -> "ResponsesConfig":
         return cls(
             backend=os.environ.get("RESPONSES_BACKEND", "max"),
-            max_upstream=os.environ.get("MAX_UPSTREAM", "http://127.0.0.1:8000"),
+            max_upstream=os.environ.get(
+                "MAX_UPSTREAM", "http://127.0.0.1:8000"
+            ),
             request_timeout=float(os.environ.get("REQUEST_TIMEOUT", "300")),
             enable_browser_tool=_env_flag(
                 os.environ.get("ENABLE_BROWSER_TOOL"), default=True
@@ -39,7 +43,10 @@ class ResponsesConfig:
             ),
             stub_text=os.environ.get(
                 "RESPONSES_STUB_TEXT",
-                "This is a stubbed response from the MXFP4 server stub backend.",
+                (
+                    "This is a stubbed response from the MXFP4 server stub"
+                    " backend."
+                ),
             ),
             stream_chunk_size=int(os.environ.get("STREAM_CHUNK_SIZE", "80")),
         )

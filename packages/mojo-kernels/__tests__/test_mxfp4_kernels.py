@@ -93,10 +93,12 @@ def test_grouped_matmul_matches_reference_cpu(rng: np.random.Generator) -> None:
     out_features = 4
     in_features = 32
     tokens = 6
-    weights = rng.standard_normal(size=(num_experts, out_features, in_features)).astype(
-        np.float32
+    weights = rng.standard_normal(
+        size=(num_experts, out_features, in_features)
+    ).astype(np.float32)
+    q_all = np.zeros(
+        (num_experts, out_features, in_features // 2), dtype=np.uint8
     )
-    q_all = np.zeros((num_experts, out_features, in_features // 2), dtype=np.uint8)
     e_all = np.zeros(
         (num_experts, out_features, in_features // QK_MXFP4), dtype=np.uint8
     )
