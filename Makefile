@@ -80,3 +80,21 @@ clean:
 
 workspace-clean:
 	$(PYTHON) tools/cleanup_workspace.py
+
+HARNESS_SRC := packages/mojo-kernels/harness/mxfp4_kernel_harness.mojo
+HARNESS_ARGS ?=
+HARNESS_NSYS_OUT ?= mxfp4_harness
+
+.PHONY: mxfp4-harness mxfp4-memcheck mxfp4-nsys mxfp4-ncu
+
+mxfp4-harness:
+	mojo run $(HARNESS_SRC) $(HARNESS_ARGS)
+
+mxfp4-memcheck:
+	CUDA_LAUNCH_BLOCKING=1 CUDA_MODULE_LOADING=EAGER compute-sanitizer --tool memcheck --lineinfo mojo run $(HARNESS_SRC) $(HARNESS_ARGS)
+
+mxfp4-nsys:
+	CUDA_LAUNCH_BLOCKING=1 nsys profile -t cuda,nvtx -o $(HARNESS_NSYS_OUT) --force-overwrite=true mojo run $(HARNESS_SRC) $(HARNESS_ARGS)
+
+mxfp4-ncu:
+	CUDA_LAUNCH_BLOCKING=1 ncu --set full --target-processes all mojo run $(HARNESS_SRC) $(HARNESS_ARGS)

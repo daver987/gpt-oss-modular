@@ -23,12 +23,12 @@ from runtime.asyncrt import DeviceContext, DeviceContextPtr
 from gpu import block_idx, thread_idx, block_dim, lane_id, warp_id, WARP_SIZE
 from gpu.sync import barrier
 from gpu.host.nvidia.tma import TensorMapSwizzle
-from memory import AddressSpace
+from memory import AddressSpace, stack_allocation
 from os.atomic import Atomic, Consistency
 from sys import env_get_bool, env_get_int, align_of, size_of
 from utils.index import Index, IndexList
 
-alias QK_MXFP4: Int = 32
+alias QK_MXFP4 = 32
 alias BLOCK_TOKENS: Int = 32
 alias BLOCK_OUT: Int = 32
 alias THREADS_TOKENS: Int = 32
@@ -138,7 +138,7 @@ struct KernelConfig:
 
 
 @always_inline
-fn _kernel_config() -> KernelConfig:
+public fn _kernel_config() -> KernelConfig:
     var split_k = DEFAULT_SPLIT_K if DEFAULT_SPLIT_K > 0 else 1
     var stages = DEFAULT_PIPELINE_STAGES if DEFAULT_PIPELINE_STAGES > 0 else 2
     return KernelConfig(
@@ -483,7 +483,11 @@ fn _atomic_add_shared_tile_to_output(
         address_space = AddressSpace.SHARED,
         alignment=128,
     ],
-    mut Y: LayoutTensor[DType.float32],
+    mut Y: LayoutTensor[
+        DType.float32,
+        address_space = AddressSpace.GENERIC,
+        **_,
+    ],
     row_offset: Int,
     col_offset: Int,
 ):
@@ -499,8 +503,9 @@ fn _atomic_add_shared_tile_to_output(
             var idx = IndexList[2](global_row, global_col)
             var linear_idx = Int(Y.runtime_layout(idx))
             var dst_ptr = Y.ptr.offset(linear_idx)
+            var value = shared_tile[local_row, local_col].cast[DType.float32]()[0]
             Atomic.fetch_add[ordering = Consistency.ACQUIRE_RELEASE](
-                dst_ptr, shared_tile[local_row, local_col]
+                dst_ptr, value
             )
         linear_tid += stride
 
@@ -563,7 +568,7 @@ struct MXFP4QuantizeEXQ:
             raise Error("mxfp4_quantize: GPU target not yet implemented")
 
 
-fn _mxfp4_quantize_cpu(
+public fn _mxfp4_quantize_cpu(
     X: LayoutTensor, mut Q: LayoutTensor, mut E: LayoutTensor
 ):
     alias H = X.shape[0]()
@@ -766,7 +771,7 @@ struct MXFP4QMatMulEXQ:
             _mxfp4_qmatmul_gpu(dev, Q, E, B, Y)
 
 
-fn _mxfp4_matmul_cpu(
+public fn _mxfp4_matmul_cpu(
     Q: LayoutTensor, E: LayoutTensor, B: LayoutTensor, mut Y: LayoutTensor
 ):
     alias H = Q.shape[0]()
@@ -919,9 +924,13 @@ fn _mxfp4_qmatmul_fma(
 ) raises:
     var grid_x = ceil_div(Y.shape[0](), BLOCK_QM)
     var grid_y = ceil_div(Y.shape[1](), BLOCK_QN)
-    ctx.enqueue_function[
-        _mxfp4_qmatmul_kernel[Q.dtype, E.dtype, B.dtype, Y.dtype]
-    ](
+    alias fma_kernel = _mxfp4_qmatmul_kernel[
+        Q.dtype,
+        E.dtype,
+        B.dtype,
+        Y.dtype,
+    ]
+    ctx.enqueue_function_checked[fma_kernel, fma_kernel](
         Q,
         E,
         B,
@@ -940,7 +949,7 @@ fn _zero_output_kernel[
         Y[row, col] = 0
 
 
-fn _mxfp4_qmatmul_tensor_core(
+public fn _mxfp4_qmatmul_tensor_core(
     ctx: DeviceContext,
     Q: LayoutTensor,
     E: LayoutTensor,
@@ -966,7 +975,8 @@ fn _mxfp4_qmatmul_tensor_core(
     if split_k > 1:
         var zero_grid_x = ceil_div(N, ZERO_BLOCK_COLS)
         var zero_grid_y = ceil_div(M, ZERO_BLOCK_ROWS)
-        ctx.enqueue_function[_zero_output_kernel[Y.dtype]](
+        alias zero_kernel = _zero_output_kernel[Y.dtype]
+        ctx.enqueue_function_checked[zero_kernel, zero_kernel](
             Y,
             M,
             N,
@@ -974,22 +984,17 @@ fn _mxfp4_qmatmul_tensor_core(
             block_dim=(ZERO_BLOCK_COLS, ZERO_BLOCK_ROWS),
         )
     var b_tma_tile = create_tma_tile[
-        TILE_DTYPE,
-        2,
         ACT_TILE_SHAPE,
         is_k_major=True,
         swizzle_mode = TensorMapSwizzle.SWIZZLE_128B,
-        __tile_layout=ACT_TILE_LAYOUT,
-        __desc_layout=ACT_TMA_DESC_LAYOUT,
     ](ctx, B)
-    ctx.enqueue_function[
-        _mxfp4_tensor_core_kernel[
-            Q.dtype,
-            E.dtype,
-            B.dtype,
-            Y.dtype,
-        ]
-    ](
+    alias tensor_core_kernel = _mxfp4_tensor_core_kernel[
+        Q.dtype,
+        E.dtype,
+        B.dtype,
+        Y.dtype,
+    ]
+    ctx.enqueue_function_checked[tensor_core_kernel, tensor_core_kernel](
         Q,
         E,
         B,
@@ -1360,9 +1365,13 @@ fn _mxfp4_grouped_matmul_fma(
 ) raises:
     var grid_x = ceil_div(hidden.shape[0](), BLOCK_TOKENS)
     var grid_y = ceil_div(Y.shape[1](), BLOCK_OUT)
-    ctx.enqueue_function[
-        _mxfp4_grouped_matmul_kernel[hidden.dtype, Q.dtype, E.dtype, Y.dtype]
-    ](
+    alias grouped_kernel = _mxfp4_grouped_matmul_kernel[
+        hidden.dtype,
+        Q.dtype,
+        E.dtype,
+        Y.dtype,
+    ]
+    ctx.enqueue_function_checked[grouped_kernel, grouped_kernel](
         hidden,
         Q,
         E,

@@ -8,26 +8,26 @@ version = "0.1.0"
 
 [dependencies]
 # Python 3.13 is the latest version with MAX wheels on both macOS and Linux.
-python = ">=3.13,<3.14"
-modular = ">=25.7.0.dev2025110705,<26"
-bazel = ">=8.3,<8.4"
-libprotobuf = ">=6.31.1,<6.31.2"
+python = ">=3.13.9,<3.14"
+modular = ">=25.7.0.dev2025110905,<26"
+bazel = ">=8.3.1,<9"
+libprotobuf = ">=6.31.1,<7"
 pixi-pycharm = ">=0.0.9,<0.0.10"
 
 [pypi-dependencies]
-anyio = ">=4.11.0, <5"
-fastapi = ">=0.121.0"
-huggingface_hub = ">=0.36.0"
-httpx = ">=0.28.1, <0.29"
-numpy = ">=2.3.4, <3"
+anyio = "*"
+fastapi = "*"
+huggingface_hub = "*"
+httpx = "*"
+numpy = "*"
 openai-harmony = ">=0.0.8, <0.0.9"
-pydantic = ">=2.12.4, <3"
+pydantic = "*"
 pytest = ">=8.4.2, <9"
 pytest-asyncio = ">=1.2.0, <2"
 ruff = ">=0.14.4, <0.15"
 ty = ">=0.0.1a25, <0.0.1a26"
-uvicorn = ">=0.38.0, <0.39"
-prometheus-client = ">=0.20.0, <0.24"
+uvicorn = "*"
+prometheus-client = "*"
 
 [tasks]
 responses-shim = { cmd = ["python", "apps/responses-api/src/responses_api/main.py"], cwd = "." }

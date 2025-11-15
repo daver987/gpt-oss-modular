@@ -220,6 +220,8 @@ python apps/responses-api/src/responses_api/main.py \
 
 The MXFP4 matmul path now double-buffers activations with Hopper’s TMA engine, decodes packed weights into Tensor Core layouts, and issues BF16×BF16→FP32 WGMMA instructions. Split-K launches (`GPTOSS_MXFP4_SPLIT_K>1`) atomically accumulate partial tiles across the 3rd grid dimension so small-M cases keep the H100 busy. Packed weights can be pre-swizzled offline (`GPTOSS_MXFP4_PREPACK_SWIZZLE=1`) to match the Hopper-friendly load order used by the kernel. Fallback FMA kernels remain available for ragged shapes or when tensor cores are disabled.
 
+- Need to debug or profile? Run `make mxfp4-harness` to execute the standalone Mojo harness (`packages/mojo-kernels/kernels/mxfp4_kernel_harness.mojo`) and compare GPU vs CPU output. Additional helpers: `make mxfp4-memcheck`, `make mxfp4-nsys`, and `make mxfp4-ncu` wrap Compute Sanitizer, Nsight Systems, and Nsight Compute respectively. See `DEBUGGING.MD` for the full workflow.
+
 If you need deterministic behavior or are debugging graph integration, force the CPU path with `GPTOSS_MXFP4_FORCE_CPU=1` or use the repro harness described above.
 
 ## Observability
