@@ -9,7 +9,7 @@ version = "0.1.0"
 [dependencies]
 # Python 3.13 is the latest version with MAX wheels on both macOS and Linux.
 python = ">=3.13.9,<3.14"
-modular = ">=25.7.0.dev2025110905,<26"
+modular = ">=25.7.0.dev2025110905,<27"
 bazel = ">=8.3.1,<9"
 libprotobuf = ">=6.31.1,<7"
 pixi-pycharm = ">=0.0.9,<0.0.10"

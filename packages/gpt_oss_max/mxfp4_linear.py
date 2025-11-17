@@ -58,9 +58,8 @@ class MXFP4Linear:
             input_tensor = ops.cast(input_tensor, DType.bfloat16)
         target_device = DeviceRef.CPU() if force_cpu else orig_device
         kernel_out_dtype = (
-            DType.float32
-            if split_k > 1 or orig_dtype == DType.float32
-            else DType.bfloat16
+            DType.float32 if split_k > 1
+            or orig_dtype == DType.float32 else DType.bfloat16
         )
         out_type = TensorType(
             dtype=kernel_out_dtype,

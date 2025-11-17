@@ -1,6 +1,0 @@
-{
-  "artifact": "/workspace/gpt-oss-modular/packages/mojo-kernels/kernels/dist/mxfp4_kernels.mojopkg",
-  "source": "/workspace/gpt-oss-modular/.pixi/envs/default/share/bazel/2ccd5e08088fb98899b19131ad9884f9/execroot/_main/bazel-out/k8-fastbuild/bin/packages/mojo-kernels/kernels/mxfp4_kernels.mojopkg",
-  "git_commit": "52727978f68787444e27f98e1b0844e028727bd1",
-  "timestamp": "2025-11-09T09:06:42.743373+00:00"
-}

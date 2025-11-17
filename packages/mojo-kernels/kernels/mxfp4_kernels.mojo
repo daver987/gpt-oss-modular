@@ -137,8 +137,7 @@ struct KernelConfig:
         return not self.disable_wgmma
 
 
-@always_inline
-public fn _kernel_config() -> KernelConfig:
+fn _kernel_config() -> KernelConfig:
     var split_k = DEFAULT_SPLIT_K if DEFAULT_SPLIT_K > 0 else 1
     var stages = DEFAULT_PIPELINE_STAGES if DEFAULT_PIPELINE_STAGES > 0 else 2
     return KernelConfig(
@@ -151,21 +150,18 @@ public fn _kernel_config() -> KernelConfig:
     )
 
 
-@always_inline
 fn min_int(a: Int, b: Int) -> Int:
     if a < b:
         return a
     return b
 
 
-@always_inline
 fn max_int(a: Int, b: Int) -> Int:
     if a > b:
         return a
     return b
 
 
-@always_inline
 fn clamp_f32(x: Float32, lo: Float32, hi: Float32) -> Float32:
     if x < lo:
         return lo
@@ -174,19 +170,16 @@ fn clamp_f32(x: Float32, lo: Float32, hi: Float32) -> Float32:
     return x
 
 
-@always_inline
 fn ceil_div(a: Int, b: Int) -> Int:
     return (a + b - 1) // b
 
 
-@always_inline
 fn e8m0_to_fp32(e: UInt8) -> Float32:
     if e == 0:
         return 0.0
     return ldexp(Float32(1.0), Int(e) - 127)
 
 
-@always_inline
 fn fp32_to_e8m0_from_block_max(max_val: Float32) -> UInt8:
     if max_val <= 0.0:
         return 0
@@ -199,12 +192,10 @@ fn fp32_to_e8m0_from_block_max(max_val: Float32) -> UInt8:
     return UInt8(clamp_f32(e_est, 1.0, 254.0))
 
 
-@always_inline
 fn unit_from_code(code: UInt8) -> Float32:
     return MXFP4_LUT[Int(code)]
 
 
-@always_inline
 fn decode_byte_pair(byte_val: UInt8, scale: Float32) -> SIMD[DType.float32, 2]:
     return SIMD[DType.float32, 2](
         unit_from_code(byte_val & UInt8(0x0F)) * scale,
@@ -212,7 +203,6 @@ fn decode_byte_pair(byte_val: UInt8, scale: Float32) -> SIMD[DType.float32, 2]:
     )
 
 
-@always_inline
 fn decode_byte_pair_bf16(
     byte_val: UInt8, scale: Float32
 ) -> SIMD[TILE_DTYPE, 2]:
@@ -222,7 +212,6 @@ fn decode_byte_pair_bf16(
     )
 
 
-@always_inline
 fn _maybe_swizzled_index(
     idx: Int, row: Int, chunk: Int, xor_shift: Int, total: Int
 ) -> Int:
@@ -240,7 +229,6 @@ fn _maybe_swizzled_index(
     return (idx & ~mask) | ((idx & mask) ^ phase)
 
 
-@always_inline
 fn _mxfp4_value_or_zero(
     Q: LayoutTensor,
     E: LayoutTensor,
@@ -485,8 +473,7 @@ fn _atomic_add_shared_tile_to_output(
     ],
     mut Y: LayoutTensor[
         DType.float32,
-        address_space = AddressSpace.GENERIC,
-        **_,
+        address_space = AddressSpace.GENERIC, **_,
     ],
     row_offset: Int,
     col_offset: Int,
@@ -503,14 +490,15 @@ fn _atomic_add_shared_tile_to_output(
             var idx = IndexList[2](global_row, global_col)
             var linear_idx = Int(Y.runtime_layout(idx))
             var dst_ptr = Y.ptr.offset(linear_idx)
-            var value = shared_tile[local_row, local_col].cast[DType.float32]()[0]
+            var value = shared_tile[local_row, local_col].cast[DType.float32]()[
+                0
+            ]
             Atomic.fetch_add[ordering = Consistency.ACQUIRE_RELEASE](
                 dst_ptr, value
             )
         linear_tid += stride
 
 
-@always_inline
 fn encode_mxfp4(val: Float32, d: Float32) -> UInt8:
     if d == 0.0:
         return 0
@@ -552,9 +540,7 @@ struct MXFP4QuantizeEXQ:
         ctx: DeviceContextPtr,
     ) raises:
         constrained[rank == 2, "rank must be 2"]()
-        constrained[
-            in_dtype == DType.float32, "quantize expects float32 input"
-        ]()
+        constrained[in_dtype == DType.float32, "quantize expects float32 input"]()
         var X = x.to_layout_tensor()
         var Q = out_q.to_layout_tensor()
         var E = out_e.to_layout_tensor()
@@ -568,7 +554,7 @@ struct MXFP4QuantizeEXQ:
             raise Error("mxfp4_quantize: GPU target not yet implemented")
 
 
-public fn _mxfp4_quantize_cpu(
+fn _mxfp4_quantize_cpu(
     X: LayoutTensor, mut Q: LayoutTensor, mut E: LayoutTensor
 ):
     alias H = X.shape[0]()
@@ -743,14 +729,8 @@ struct MXFP4QMatMulEXQ:
         b: InputTensor[dtype=in_dtype, rank=2],
         ctx: DeviceContextPtr,
     ) raises:
-        constrained[
-            in_dtype == TILE_DTYPE,
-            "B must be bfloat16 for tensor-core path",
-        ]()
-        constrained[
-            out_dtype == DType.float32 or out_dtype == TILE_DTYPE,
-            "Y must be bf16 or float32",
-        ]()
+        constrained[in_dtype == TILE_DTYPE, "B must be bfloat16 for tensor-core path"]()
+        constrained[out_dtype == DType.float32 or out_dtype == TILE_DTYPE, "Y must be bf16 or float32"]()
         var Q = q.to_layout_tensor()
         var E = e.to_layout_tensor()
         var B = b.to_layout_tensor()
@@ -771,7 +751,7 @@ struct MXFP4QMatMulEXQ:
             _mxfp4_qmatmul_gpu(dev, Q, E, B, Y)
 
 
-public fn _mxfp4_matmul_cpu(
+fn _mxfp4_matmul_cpu(
     Q: LayoutTensor, E: LayoutTensor, B: LayoutTensor, mut Y: LayoutTensor
 ):
     alias H = Q.shape[0]()
@@ -801,14 +781,18 @@ public fn _mxfp4_matmul_cpu(
 
 fn _mxfp4_qmatmul_kernel[
     q_dtype: DType,
+    q_layout: Layout,
     e_dtype: DType,
+    e_layout: Layout,
     b_dtype: DType,
+    b_layout: Layout,
     out_dtype: DType,
+    y_layout: Layout,
 ](
-    Q: LayoutTensor[q_dtype],
-    E: LayoutTensor[e_dtype],
-    B: LayoutTensor[b_dtype],
-    mut Y: LayoutTensor[out_dtype],
+    Q: LayoutTensor[q_dtype, q_layout, **_],
+    E: LayoutTensor[e_dtype, e_layout, **_],
+    B: LayoutTensor[b_dtype, b_layout, **_],
+    mut Y: LayoutTensor[out_dtype, y_layout, **_],
 ) raises:
     alias entries_per_block = QK_MXFP4 // 2
     alias groups_per_iter = BLOCK_QK // QK_MXFP4
@@ -926,9 +910,13 @@ fn _mxfp4_qmatmul_fma(
     var grid_y = ceil_div(Y.shape[1](), BLOCK_QN)
     alias fma_kernel = _mxfp4_qmatmul_kernel[
         Q.dtype,
+        Q.layout,
         E.dtype,
+        E.layout,
         B.dtype,
+        B.layout,
         Y.dtype,
+        Y.layout,
     ]
     ctx.enqueue_function_checked[fma_kernel, fma_kernel](
         Q,
@@ -942,14 +930,15 @@ fn _mxfp4_qmatmul_fma(
 
 fn _zero_output_kernel[
     dtype: DType,
-](mut Y: LayoutTensor[dtype], M: Int, N: Int,) raises:
+    y_layout: Layout,
+](mut Y: LayoutTensor[dtype, y_layout, **_], M: Int, N: Int,) raises:
     var row = Int(block_idx.y) * ZERO_BLOCK_ROWS + Int(thread_idx.y)
     var col = Int(block_idx.x) * ZERO_BLOCK_COLS + Int(thread_idx.x)
     if row < M and col < N:
         Y[row, col] = 0
 
 
-public fn _mxfp4_qmatmul_tensor_core(
+fn _mxfp4_qmatmul_tensor_core(
     ctx: DeviceContext,
     Q: LayoutTensor,
     E: LayoutTensor,
@@ -975,7 +964,7 @@ public fn _mxfp4_qmatmul_tensor_core(
     if split_k > 1:
         var zero_grid_x = ceil_div(N, ZERO_BLOCK_COLS)
         var zero_grid_y = ceil_div(M, ZERO_BLOCK_ROWS)
-        alias zero_kernel = _zero_output_kernel[Y.dtype]
+        alias zero_kernel = _zero_output_kernel[Y.dtype, Y.layout]
         ctx.enqueue_function_checked[zero_kernel, zero_kernel](
             Y,
             M,
@@ -990,9 +979,13 @@ public fn _mxfp4_qmatmul_tensor_core(
     ](ctx, B)
     alias tensor_core_kernel = _mxfp4_tensor_core_kernel[
         Q.dtype,
+        Q.layout,
         E.dtype,
+        E.layout,
         B.dtype,
+        B.layout,
         Y.dtype,
+        Y.layout,
     ]
     ctx.enqueue_function_checked[tensor_core_kernel, tensor_core_kernel](
         Q,
@@ -1012,14 +1005,18 @@ public fn _mxfp4_qmatmul_tensor_core(
 
 fn _mxfp4_tensor_core_kernel[
     q_dtype: DType,
+    q_layout: Layout,
     e_dtype: DType,
+    e_layout: Layout,
     b_dtype: DType,
+    b_layout: Layout,
     out_dtype: DType,
+    y_layout: Layout,
 ](
-    Q: LayoutTensor[q_dtype],
-    E: LayoutTensor[e_dtype],
-    B: LayoutTensor[b_dtype],
-    mut Y: LayoutTensor[out_dtype],
+    Q: LayoutTensor[q_dtype, q_layout, **_],
+    E: LayoutTensor[e_dtype, e_layout, **_],
+    B: LayoutTensor[b_dtype, b_layout, **_],
+    mut Y: LayoutTensor[out_dtype, y_layout, **_],
     M: Int,
     N: Int,
     K: Int,
@@ -1266,15 +1263,24 @@ fn _mxfp4_grouped_matmul_cpu(
 
 fn _mxfp4_grouped_matmul_kernel[
     hidden_dtype: DType,
+    hidden_layout: Layout,
     q_dtype: DType,
+    q_layout: Layout,
     e_dtype: DType,
+    e_layout: Layout,
+    assignments_dtype: DType,
+    assignments_layout: Layout,
     out_dtype: DType,
+    y_layout: Layout,
 ](
-    hidden: LayoutTensor[hidden_dtype],
-    Q: LayoutTensor[q_dtype],
-    E: LayoutTensor[e_dtype],
-    assignments: LayoutTensor,
-    mut Y: LayoutTensor[out_dtype],
+    hidden: LayoutTensor[hidden_dtype, hidden_layout, **_],
+    Q: LayoutTensor[q_dtype, q_layout, **_],
+    E: LayoutTensor[e_dtype, e_layout, **_],
+    assignments: LayoutTensor[
+        assignments_dtype,
+        assignments_layout, **_,
+    ],
+    mut Y: LayoutTensor[out_dtype, y_layout, **_],
 ) raises:
     var token_tile = Int(block_idx.x) * BLOCK_TOKENS
     var out_tile = Int(block_idx.y) * BLOCK_OUT
@@ -1367,9 +1373,15 @@ fn _mxfp4_grouped_matmul_fma(
     var grid_y = ceil_div(Y.shape[1](), BLOCK_OUT)
     alias grouped_kernel = _mxfp4_grouped_matmul_kernel[
         hidden.dtype,
+        hidden.layout,
         Q.dtype,
+        Q.layout,
         E.dtype,
+        E.layout,
+        assignments.dtype,
+        assignments.layout,
         Y.dtype,
+        Y.layout,
     ]
     ctx.enqueue_function_checked[grouped_kernel, grouped_kernel](
         hidden,

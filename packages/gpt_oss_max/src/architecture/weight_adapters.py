@@ -62,7 +62,9 @@ def _convert_blocks_to_qe(
     return q, e
 
 
-def _swizzle_last_axis(tensor: np.ndarray, *, chunk: int, xor_shift: int) -> np.ndarray:
+def _swizzle_last_axis(
+    tensor: np.ndarray, *, chunk: int, xor_shift: int
+) -> np.ndarray:
     """
     Apply Hopper-style 128B swizzle along the last axis.
 
@@ -152,7 +154,8 @@ def convert_safetensor_state_dict(
     for base, tensors in pending_mxfp4.items():
         if "blocks" not in tensors or "scales" not in tensors:
             raise ValueError(
-                f"Incomplete MXFP4 tensor for '{base}': found {list(tensors.keys())}"
+                f"Incomplete MXFP4 tensor for '{base}': found"
+                f" {list(tensors.keys())}"
             )
         q, e = _convert_blocks_to_qe(tensors["blocks"], tensors["scales"])
         if prepack_swizzle:

@@ -36,7 +36,7 @@ alias SPLIT_K_ENV = StaticString("MXFP4_HARNESS_SPLIT_K")
 
 fn _get_env_float32(name: StaticString, default: Float32) -> Float32:
     var raw = getenv(String(name), "")
-    if raw.is_empty():
+    if raw == "":
         return default
     try:
         var parsed = Python.float(PythonObject(raw))
@@ -57,7 +57,7 @@ fn _get_env_float32(name: StaticString, default: Float32) -> Float32:
 
 fn _get_env_int(name: StaticString, default: Int) -> Int:
     var raw = getenv(String(name), "")
-    if raw.is_empty():
+    if raw == "":
         return default
     try:
         var parsed = Int(Python.int(PythonObject(raw)))
@@ -103,9 +103,7 @@ fn _copy_buffer[
 
 
 fn main() raises:
-    constrained[
-        has_accelerator(), "H100 or compatible accelerator is required."
-    ]()
+    constrained[has_accelerator(), "H100 or compatible accelerator is required."]()
 
     var tolerance: Float32 = _get_env_float32(TOLERANCE_ENV, 1e-3)
     var requested_split_k: Int = _get_env_int(SPLIT_K_ENV, 1)
@@ -256,4 +254,3 @@ fn main() raises:
                     violations,
                     "elements exceeded tolerance; inspect GPU output.",
                 )
-
